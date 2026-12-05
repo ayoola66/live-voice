@@ -18,3 +18,8 @@ Accounts and keys are saved in `config.json`; voice settings are saved in the br
 ## TikTok
 No key needed. You must already be live before pressing Connect.
 If you see a rate-limit message, add a free Euler Stream API key under Accounts.
+
+## Free natural voice (Kokoro)
+Under Voice, set "Voice engine" to Kokoro. It runs on your computer, costs nothing and needs no key.
+The first spoken line is slow because the voice model (about 90 MB) downloads once.
+If Kokoro fails for any reason, the app falls back to the browser voice and shows why.

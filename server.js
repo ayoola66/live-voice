@@ -197,6 +197,35 @@ app.post('/api/disconnect', async (req, res) => {
   setStatus('idle', null, 'Not connected');
   res.json({ ok: true });
 });
+// ---- Kokoro: free natural voice that runs on this computer (optional) ----
+// The model (about 90 MB) downloads once on first use, then works offline.
+const KOKORO_VOICES = ['af_heart', 'af_bella', 'af_nicole', 'af_sarah', 'af_sky', 'am_adam', 'am_michael', 'am_fenrir', 'am_puck',
+  'bf_emma', 'bf_isabella', 'bf_alice', 'bf_lily', 'bm_george', 'bm_daniel', 'bm_fable', 'bm_lewis'];
+let kokoro = null; // promise of the loaded model
+function loadKokoro() {
+  kokoro ??= import('kokoro-js')
+    .then(({ KokoroTTS }) => KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype: 'q8', device: 'cpu' }))
+    .catch((err) => { kokoro = null; throw err; });
+  return kokoro;
+}
+let ttsChain = Promise.resolve(); // one line at a time
+app.get('/api/kokoro/voices', (req, res) => res.json(KOKORO_VOICES));
+app.post('/api/tts', (req, res) => {
+  const text = String(req.body.text || '').slice(0, 300);
+  const voice = KOKORO_VOICES.includes(req.body.voice) ? req.body.voice : 'af_heart';
+  const speed = Math.min(1.6, Math.max(0.6, Number(req.body.speed) || 1));
+  ttsChain = ttsChain.then(async () => {
+    try {
+      const tts = await loadKokoro();
+      const audio = await tts.generate(text, { voice, speed });
+      res.type('audio/wav').send(Buffer.from(audio.toWav()));
+    } catch (err) {
+      console.log('[kokoro] failed:', err?.cause?.message || err?.message || err);
+      res.status(503).json({ error: 'Kokoro voice unavailable: ' + (err?.message || err) });
+    }
+  });
+});
+
 // Fake events so you can test voices without being live.
 app.post('/api/simulate', (req, res) => {
   const names = ['Ada', 'Tunde 🔥', 'Maria_92', 'xX_Sam_Xx', 'Chidi', 'Lena'];

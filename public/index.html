@@ -62,6 +62,9 @@
 
   <section class="card">
     <h2>Voice</h2>
+    <label>Voice engine</label>
+    <select id="engine"><option value="browser">Browser voice (instant, robotic)</option><option value="kokoro">Kokoro (free, natural, runs on this computer)</option></select>
+    <div class="hint" id="engineNote"></div>
     <label>Voice</label><select id="voice"></select>
     <label>Speed <span id="rateV"></span></label><input type="range" id="rate" min="0.6" max="1.6" step="0.1">
     <label>Volume <span id="volV"></span></label><input type="range" id="vol" min="0" max="1" step="0.1">

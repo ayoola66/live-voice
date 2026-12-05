@@ -13,7 +13,9 @@ const saved = JSON.parse(localStorage.getItem('livevoice') || '{}');
 const settings = {
   rules: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, { on: v.on, tpl: v.tpl, ...(saved.rules?.[k] || {}) }])),
   blocked: saved.blocked || '',
+  engine: saved.engine || 'browser',
   voice: saved.voice || '',
+  kokoroVoice: saved.kokoroVoice || 'af_heart',
   rate: saved.rate ?? 1,
   vol: saved.vol ?? 1,
 };
@@ -52,20 +54,43 @@ function enqueue(text, priority = 0) {
   } else queue.push({ text, priority });
   pump();
 }
+let currentAudio = null;
 function pump() {
   $('queueInfo').textContent = `Queue: ${queue.length}`;
   if (speaking || !queue.length) return;
   const { text } = queue.shift();
+  speaking = true;
+  $('queueInfo').textContent = `Queue: ${queue.length}`;
+  const done = () => { speaking = false; currentAudio = null; pump(); };
+  if (settings.engine === 'kokoro') speakKokoro(text, done);
+  else speakBrowser(text, done);
+}
+function speakBrowser(text, done) {
   const u = new SpeechSynthesisUtterance(text);
   const v = speechSynthesis.getVoices().find((x) => x.name === settings.voice);
   if (v) u.voice = v;
   u.rate = settings.rate; u.volume = settings.vol;
-  speaking = true;
-  const done = () => { speaking = false; pump(); };
   u.onend = done; u.onerror = done;
   speechSynthesis.speak(u);
-  $('queueInfo').textContent = `Queue: ${queue.length}`;
 }
+async function speakKokoro(text, done) {
+  try {
+    const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice: settings.kokoroVoice, speed: settings.rate }) });
+    if (!res.ok) throw new Error((await res.json()).error);
+    const url = URL.createObjectURL(await res.blob());
+    const audio = currentAudio = new Audio(url);
+    audio.volume = settings.vol;
+    const end = () => { URL.revokeObjectURL(url); done(); };
+    audio.onended = end; audio.onerror = end; audio.onpause = end; // pause = Skip
+    $('engineNote').textContent = '';
+    await audio.play();
+  } catch (err) {
+    $('engineNote').textContent = `${err.message}. Using the browser voice for now.`;
+    speakBrowser(text, done);
+  }
+}
+function stopSpeaking() { speechSynthesis.cancel(); currentAudio?.pause(); }
 
 // ---------- turning events into speech ----------
 let joinBatch = [], joinTimer = null;
@@ -126,10 +151,10 @@ document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => setPl
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
 $('connect').onclick = () => { enqueue('Voice is on'); post('/api/connect', { platform }); };
 $('disconnect').onclick = () => post('/api/disconnect');
-$('skip').onclick = () => speechSynthesis.cancel();
+$('skip').onclick = stopSpeaking;
 $('mute').onclick = () => {
   muted = !muted; $('mute').textContent = muted ? 'Unmute' : 'Mute';
-  if (muted) { queue = []; speechSynthesis.cancel(); pump(); }
+  if (muted) { queue = []; stopSpeaking(); pump(); }
 };
 
 // rules
@@ -151,12 +176,26 @@ $('blocked').value = settings.blocked;
 $('blocked').oninput = () => { settings.blocked = $('blocked').value; persist(); };
 
 // voice
+let kokoroVoices = [];
+const opt = (value, text, selected) => Object.assign(document.createElement('option'), { value, textContent: text, selected });
+function voiceLabel(v) {
+  const [code, name] = v.split('_');
+  return `${name[0].toUpperCase()}${name.slice(1)} (${code[0] === 'a' ? 'American' : 'British'} ${code[1] === 'f' ? 'female' : 'male'})`;
+}
 function loadVoices() {
-  const voices = speechSynthesis.getVoices();
-  $('voice').replaceChildren(...voices.map((v) => Object.assign(document.createElement('option'), { value: v.name, textContent: `${v.name} (${v.lang})`, selected: v.name === settings.voice })));
+  $('engine').value = settings.engine;
+  if (settings.engine === 'kokoro') {
+    $('voice').replaceChildren(...kokoroVoices.map((v) => opt(v, voiceLabel(v), v === settings.kokoroVoice)));
+    $('engineNote').textContent = 'The first line takes a while: the voice model (about 90 MB) downloads once.';
+  } else {
+    $('voice').replaceChildren(...speechSynthesis.getVoices().map((v) => opt(v.name, `${v.name} (${v.lang})`, v.name === settings.voice)));
+    $('engineNote').textContent = '';
+  }
 }
 loadVoices(); speechSynthesis.onvoiceschanged = loadVoices;
-$('voice').onchange = () => { settings.voice = $('voice').value; persist(); };
+fetch('/api/kokoro/voices').then((r) => r.json()).then((v) => { kokoroVoices = v; loadVoices(); });
+$('engine').onchange = () => { settings.engine = $('engine').value; persist(); loadVoices(); };
+$('voice').onchange = () => { settings[settings.engine === 'kokoro' ? 'kokoroVoice' : 'voice'] = $('voice').value; persist(); };
 for (const [id, key, out] of [['rate', 'rate', 'rateV'], ['vol', 'vol', 'volV']]) {
   $(id).value = settings[key]; $(out).textContent = settings[key];
   $(id).oninput = () => { settings[key] = Number($(id).value); $(out).textContent = settings[key]; persist(); };

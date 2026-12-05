@@ -65,7 +65,9 @@ async function connectTikTok() {
   setStatus('connecting', 'tiktok', `Connecting to @${username}...`);
   const conn = new TikTokLiveConnection(username, {
     signApiKey: config.eulerApiKey || undefined,
-    enableExtendedGiftInfo: true,
+    // Off on purpose: fetching the full gift list uses Euler's paid (Business plan) signing route.
+    // Gift names still arrive with every gift event, and the gift list fills in as gifts are seen.
+    enableExtendedGiftInfo: false,
   });
   tiktok = conn;
   const name = (d) => d.user?.nickname || d.user?.uniqueId;
@@ -98,6 +100,7 @@ async function connectTikTok() {
     tiktok = null;
     const n = err?.name || '';
     const msg = /Offline/i.test(n) ? `@${username} is not live right now. Go live first, then connect.`
+      : /Business plan|PremiumFeature/i.test(`${n} ${err?.message}`) ? 'That step needs a paid Euler Stream plan. Try Connect again; if it keeps happening, remove the Euler key under Accounts.'
       : /RateLimit/i.test(n) ? 'Rate limited by the signing service. Wait a few minutes, or add a free Euler Stream API key under Accounts.'
       : `Could not connect: ${err?.message || n}`;
     setStatus('error', 'tiktok', msg);

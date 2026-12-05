@@ -40,6 +40,19 @@ function setStatus(state, platform, message) {
   console.log(`[${platform || '-'}] ${state}: ${message}`);
   push('status', status);
 }
+// ---- TikTok gift catalog: only available while a live is running, so it is cached on disk ----
+const GIFT_CACHE_PATH = path.join(__dirname, 'gifts-cache.json');
+function loadGiftCatalog() {
+  try { return JSON.parse(fs.readFileSync(GIFT_CACHE_PATH, 'utf8')); } catch { return []; }
+}
+function saveGiftCatalog(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  const gifts = list.filter((g) => g?.name).map((g) => ({ name: String(g.name), diamonds: Number(g.diamond_count) || 0 }));
+  if (!gifts.length) return;
+  fs.writeFileSync(GIFT_CACHE_PATH, JSON.stringify(gifts));
+  push('gifts', { gifts });
+}
+
 // Every platform is reduced to this one event shape.
 function emit(platform, kind, user, extra = {}) {
   push('event', { platform, kind, user: user || 'someone', ...extra });
@@ -68,6 +81,7 @@ async function connectTikTok() {
     emit('tiktok', 'gift', name(d), {
       giftName: d.giftDetails?.giftName || d.extendedGiftInfo?.name || 'a gift',
       count: d.repeatCount || 1,
+      diamonds: d.giftDetails?.diamondCount || 0,
     });
   });
   conn.on(WebcastEvent.STREAM_END, () => setStatus('idle', 'tiktok', 'The live has ended'));
@@ -79,6 +93,7 @@ async function connectTikTok() {
   try {
     const state = await conn.connect();
     setStatus('connected', 'tiktok', `Connected to @${username} (room ${state.roomId})`);
+    saveGiftCatalog(conn.availableGifts);
   } catch (err) {
     tiktok = null;
     const n = err?.name || '';
@@ -197,6 +212,30 @@ app.post('/api/disconnect', async (req, res) => {
   setStatus('idle', null, 'Not connected');
   res.json({ ok: true });
 });
+// ---- Sound effects: your own audio files, kept in the sounds/ folder ----
+const SOUND_DIR = path.join(__dirname, 'sounds');
+fs.mkdirSync(SOUND_DIR, { recursive: true });
+const SOUND_FILE = /^[^.].*\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i;
+const safeSoundName = (n) => path.basename(String(n || '')).replace(/[^\w.\- ()]/g, '_');
+app.use('/sounds', express.static(SOUND_DIR));
+app.get('/api/sounds', (req, res) => res.json(fs.readdirSync(SOUND_DIR).filter((f) => SOUND_FILE.test(f)).sort()));
+app.get('/api/gifts', (req, res) => res.json(loadGiftCatalog()));
+app.post('/api/sounds', express.raw({ type: () => true, limit: '10mb' }), (req, res) => {
+  const name = safeSoundName(req.query.name);
+  if (!SOUND_FILE.test(name)) return res.status(400).json({ error: 'Use an mp3, wav, ogg, m4a, aac, flac or webm file.' });
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'The file was empty.' });
+  const { name: base, ext } = path.parse(name);
+  let finalName = name, i = 1;
+  while (fs.existsSync(path.join(SOUND_DIR, finalName))) finalName = `${base} (${i++})${ext}`;
+  fs.writeFileSync(path.join(SOUND_DIR, finalName), req.body);
+  res.json({ name: finalName });
+});
+app.delete('/api/sounds/:name', (req, res) => {
+  const file = path.join(SOUND_DIR, safeSoundName(req.params.name));
+  if (SOUND_FILE.test(path.basename(file)) && fs.existsSync(file)) fs.unlinkSync(file);
+  res.json({ ok: true });
+});
+
 // ---- Kokoro: free natural voice that runs on this computer (optional) ----
 // The model (about 90 MB) downloads once on first use, then works offline.
 const KOKORO_VOICES = ['af_heart', 'af_bella', 'af_nicole', 'af_sarah', 'af_sky', 'am_adam', 'am_michael', 'am_fenrir', 'am_puck',
@@ -231,7 +270,7 @@ app.post('/api/simulate', (req, res) => {
   const names = ['Ada', 'Tunde 🔥', 'Maria_92', 'xX_Sam_Xx', 'Chidi', 'Lena'];
   const user = names[Math.floor(Math.random() * names.length)];
   const kind = req.body.kind;
-  const extra = kind === 'gift' ? { giftName: 'Rose', count: 5 }
+  const extra = kind === 'gift' ? { giftName: String(req.body.giftName || 'Rose').slice(0, 60), count: 5 }
     : kind === 'chat' ? { text: 'Hello coach, great stream!' }
     : kind === 'like' ? { count: 15 } : {};
   emit(config.platform, kind, user, extra);

@@ -23,3 +23,9 @@ If you see a rate-limit message, add a free Euler Stream API key under Accounts.
 Under Voice, set "Voice engine" to Kokoro. It runs on your computer, costs nothing and needs no key.
 The first spoken line is slow because the voice model (about 90 MB) downloads once.
 If Kokoro fails for any reason, the app falls back to the browser voice and shows why.
+
+## Sound effects
+Under Sound effects you can add your own mp3, wav, ogg or m4a files (up to 10 MB each). They are saved in the `sounds` folder.
+Pick a sound for each kind of event, or add a row for one specific gift (Rose, Galaxy, Lion and so on). That row can play its own sound, say its own message, or both.
+The sound plays first, then the spoken line. Five built-in sounds work without any files.
+The full TikTok gift list loads into the gift picker the first time you connect to a TikTok live. You can also type any gift name.

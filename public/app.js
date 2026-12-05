@@ -11,7 +11,9 @@ const KINDS = {
 };
 const saved = JSON.parse(localStorage.getItem('livevoice') || '{}');
 const settings = {
-  rules: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, { on: v.on, tpl: v.tpl, ...(saved.rules?.[k] || {}) }])),
+  rules: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, { on: v.on, tpl: v.tpl, sound: '', ...(saved.rules?.[k] || {}) }])),
+  giftRules: saved.giftRules || [],   // { name, sound, speak, tpl }
+  sfxVol: saved.sfxVol ?? 0.8,
   blocked: saved.blocked || '',
   engine: saved.engine || 'browser',
   voice: saved.voice || '',
@@ -47,11 +49,12 @@ const fill = (tpl, v) => tpl.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
 
 // ---------- speech queue ----------
 const MAX_QUEUE = 12;
-let queue = [];      // { text, priority }
+let queue = [];      // { text, priority, sound }
 let speaking = false;
 let muted = false;
-function enqueue(text, priority = 0) {
-  if (!text || muted) return;
+let skipRequested = false;
+function enqueue(text, priority = 0, sound = '') {
+  if ((!text && !sound) || muted) return;
   if (queue.length >= MAX_QUEUE) {
     if (!priority) return;                               // busy: drop low-priority lines
     const i = queue.findLastIndex((q) => !q.priority);   // make room for a gift
@@ -59,20 +62,67 @@ function enqueue(text, priority = 0) {
   }
   if (priority) {
     const i = queue.findIndex((q) => !q.priority);
-    queue.splice(i < 0 ? queue.length : i, 0, { text, priority });
-  } else queue.push({ text, priority });
+    queue.splice(i < 0 ? queue.length : i, 0, { text, priority, sound });
+  } else queue.push({ text, priority, sound });
   pump();
 }
 let currentAudio = null;
 function pump() {
   $('queueInfo').textContent = `Queue: ${queue.length}`;
   if (speaking || !queue.length) return;
-  const { text } = queue.shift();
-  speaking = true;
+  const { text, sound } = queue.shift();
+  speaking = true; skipRequested = false;
   $('queueInfo').textContent = `Queue: ${queue.length}`;
   const done = () => { speaking = false; currentAudio = null; pump(); };
-  if (settings.engine === 'kokoro') speakKokoro(text, done);
-  else speakBrowser(text, done);
+  const speak = () => {
+    if (!text || skipRequested) return done();
+    if (settings.engine === 'kokoro') speakKokoro(text, done);
+    else speakBrowser(text, done);
+  };
+  playSound(sound, speak);   // sound effect first, then the spoken line
+}
+
+// ---------- sound effects ----------
+// Built-in sounds are made on the spot, so they need no files. Notes: [frequency Hz, start s, length s, wave, loudness]
+const BUILTIN = {
+  'builtin:chime':   { label: 'Chime',   len: 1.0, notes: [[880, 0, 0.5, 'sine', 0.35], [1318.5, 0.12, 0.8, 'sine', 0.3]] },
+  'builtin:coin':    { label: 'Coin',    len: 0.6, notes: [[987.8, 0, 0.08, 'square', 0.12], [1318.5, 0.08, 0.45, 'square', 0.12]] },
+  'builtin:sparkle': { label: 'Sparkle', len: 0.9, notes: [[1046.5, 0, 0.2, 'sine', 0.25], [1318.5, 0.07, 0.2, 'sine', 0.25], [1568, 0.14, 0.2, 'sine', 0.25], [2093, 0.21, 0.6, 'sine', 0.22]] },
+  'builtin:fanfare': { label: 'Fanfare', len: 1.3, notes: [[523.3, 0, 0.16, 'triangle', 0.4], [659.3, 0.16, 0.16, 'triangle', 0.4], [784, 0.32, 0.16, 'triangle', 0.4], [1046.5, 0.48, 0.7, 'triangle', 0.45]] },
+  'builtin:pop':     { label: 'Pop',     len: 0.3, notes: [[700, 0, 0.07, 'sine', 0.4], [430, 0.05, 0.12, 'sine', 0.35]] },
+};
+let audioCtx = null;
+function playBuiltin(def) {
+  audioCtx ??= new AudioContext();
+  audioCtx.resume?.();
+  const t0 = audioCtx.currentTime + 0.02;
+  for (const [freq, at, len, wave, level] of def.notes) {
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = wave; osc.frequency.setValueAtTime(freq, t0 + at);
+    gain.gain.setValueAtTime(0.0001, t0 + at);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, level * settings.sfxVol), t0 + at + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t0 + at); osc.stop(t0 + at + len + 0.05);
+  }
+}
+// id is '' (no sound), 'builtin:...' or a file name from the sounds folder. done() is always called once.
+function playSound(id, done = () => {}, track = true) {
+  if (!id) return done();
+  if (id.startsWith('builtin:')) {
+    const def = BUILTIN[id];
+    if (!def) return done();
+    playBuiltin(def);
+    return setTimeout(done, def.len * 1000);
+  }
+  const audio = new Audio('/sounds/' + encodeURIComponent(id));
+  audio.volume = settings.sfxVol;
+  if (track) currentAudio = audio;
+  let finished = false;
+  const cap = setTimeout(() => audio.pause(), 20000); // never let one sound hold up the queue
+  const end = () => { if (finished) return; finished = true; clearTimeout(cap); done(); };
+  audio.onended = end; audio.onerror = end; audio.onpause = end; // pause = Skip
+  audio.play().catch(end);
 }
 function speakBrowser(text, done) {
   const u = new SpeechSynthesisUtterance(text);
@@ -99,7 +149,7 @@ async function speakKokoro(text, done) {
     speakBrowser(text, done);
   }
 }
-function stopSpeaking() { speechSynthesis.cancel(); currentAudio?.pause(); }
+function stopSpeaking() { skipRequested = true; speechSynthesis.cancel(); currentAudio?.pause(); }
 
 // ---------- turning events into speech ----------
 let joinBatch = [], joinTimer = null;
@@ -110,13 +160,20 @@ function cooled(key, ms) {
   lastSpoke.set(key, now);
   return true;
 }
+const giftKey = (s) => String(s || '').trim().toLowerCase();
 function handleEvent(e) {
   const rule = settings.rules[e.kind];
   const user = clean(e.user, 24) || 'friend';
   const blocked = isBlocked(e.user) || isBlocked(e.text);
-  const willSpeak = rule?.on && !blocked;
-  logEvent(e, willSpeak);
-  if (!willSpeak) return;
+  if (e.kind === 'gift' && e.platform === 'tiktok') rememberGift(e.giftName);
+  // A gift with its own row overrides the general Gifts rule.
+  const gr = e.kind === 'gift' ? settings.giftRules.find((r) => giftKey(r.name) && giftKey(r.name) === giftKey(e.giftName)) : null;
+  const sound = gr ? gr.sound : rule?.sound;
+  const speak = gr ? gr.speak : rule?.on;
+  const tpl = (gr?.tpl || '').trim() || rule?.tpl || '';
+  const willAct = !blocked && !!(speak || sound);
+  logEvent(e, willAct);
+  if (!willAct) return;
 
   if (e.kind === 'join') {
     if (!cooled('join:' + user, 10 * 60 * 1000)) return; // don't re-welcome on rejoin
@@ -125,8 +182,8 @@ function handleEvent(e) {
     return;
   }
   if (e.kind === 'like' && !cooled('like:' + user, 60 * 1000)) return;
-  const text = fill(rule.tpl, { user, gift: clean(e.giftName, 40), count: e.count > 1 ? e.count : '', text: clean(e.text, 120) });
-  enqueue(text.replace(/\s+/g, ' '), e.kind === 'gift' ? 1 : 0);
+  const text = speak ? fill(tpl, { user, gift: clean(e.giftName, 40), count: e.count > 1 ? e.count : '', text: clean(e.text, 120) }).replace(/\s+/g, ' ') : '';
+  enqueue(text, e.kind === 'gift' ? 1 : 0, sound);
 }
 function flushJoins() {
   joinTimer = null;
@@ -135,7 +192,8 @@ function flushJoins() {
   const shown = names.slice(0, 3), rest = names.length - shown.length;
   const who = rest > 0 ? `${shown.join(', ')} and ${rest} other${rest > 1 ? 's' : ''}`
     : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0];
-  enqueue(fill(settings.rules.join.tpl, { user: who }));
+  const r = settings.rules.join;
+  enqueue(r.on ? fill(r.tpl, { user: who }) : '', 0, r.sound);
 }
 
 // ---------- UI ----------
@@ -226,10 +284,107 @@ $('save').onclick = async () => {
   $('saved').textContent = 'Saved'; setTimeout(() => ($('saved').textContent = ''), 2000);
 };
 
+// ---------- sound effects UI ----------
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const COMMON_GIFTS = ['Rose', 'TikTok', 'Finger Heart', 'Heart Me', 'GG', 'Ice Cream Cone', 'Doughnut', 'Hand Hearts', 'Perfume',
+  'Corgi', 'Money Gun', 'Swan', 'Train', 'Lion', 'Universe', 'Galaxy', 'Rosa', 'Drama Queen', 'Sports Car', 'Interstellar'];
+let library = [];   // your files in the sounds folder
+let catalog = [];   // full TikTok gift list, cached by the server after a TikTok connect
+let seenGifts = JSON.parse(localStorage.getItem('livevoice-gifts') || '[]');
+
+function refreshGiftNames() {
+  const names = new Set([...COMMON_GIFTS, ...catalog.map((g) => g.name), ...seenGifts]);
+  $('giftNames').replaceChildren(...[...names].sort((a, b) => a.localeCompare(b)).map((n) => el('option', { value: n })));
+  $('giftNote').textContent = catalog.length ? `${catalog.length} TikTok gifts loaded. Click the Gift name box to pick one.`
+    : 'Connect to a TikTok live once and the full TikTok gift list appears here. You can also type any gift name.';
+}
+function rememberGift(name) {
+  if (!name || seenGifts.includes(name)) return;
+  seenGifts.push(name);
+  localStorage.setItem('livevoice-gifts', JSON.stringify(seenGifts.slice(-300)));
+  refreshGiftNames();
+}
+function soundSelect(value, onchange) {
+  const group = (label, items) => el('optgroup', { label }, ...items);
+  const sel = el('select', {}, opt('', 'No sound', value === ''),
+    group('Built-in', Object.entries(BUILTIN).map(([id, d]) => opt(id, d.label, id === value))));
+  if (library.length) sel.append(group('Your files', library.map((f) => opt(f, f, f === value))));
+  if (value && !value.startsWith('builtin:') && !library.includes(value)) sel.append(opt(value, `${value} (file missing)`, true));
+  sel.onchange = () => onchange(sel.value);
+  return sel;
+}
+function giftRow(r, i) {
+  const name = el('input', { type: 'text', value: r.name, placeholder: 'Gift name, e.g. Rose' });
+  name.setAttribute('list', 'giftNames');
+  name.oninput = () => { r.name = name.value; persist(); };
+  const speak = el('input', { type: 'checkbox', checked: r.speak });
+  speak.onchange = () => { r.speak = speak.checked; persist(); };
+  const tpl = el('input', { type: 'text', value: r.tpl || '', placeholder: 'Message (optional)' });
+  tpl.oninput = () => { r.tpl = tpl.value; persist(); };
+  return el('div', { className: 'grow' }, name,
+    soundSelect(r.sound, (v) => { r.sound = v; persist(); }),
+    el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(r.sound, undefined, false) }),
+    el('label', { className: 'chk' }, speak, 'Say it aloud'), tpl,
+    el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', giftName: r.name || 'Rose' }) }),
+    el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings.giftRules.splice(i, 1); persist(); renderSounds(); } }));
+}
+function renderSounds() {
+  $('soundLib').replaceChildren(...library.map((f) => el('div', { className: 'item' },
+    el('span', { className: 'name', textContent: f }),
+    el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(f, undefined, false) }),
+    el('button', { className: 'small', textContent: 'Delete', onclick: async () => {
+      if (!confirm(`Delete "${f}"? Anything using it will go silent.`)) return;
+      await fetch('/api/sounds/' + encodeURIComponent(f), { method: 'DELETE' });
+      loadLibrary();
+    } }))));
+  $('kindSounds').replaceChildren(...Object.entries(KINDS).map(([k, meta]) => el('div', { className: 'krow' },
+    el('span', { textContent: meta.label }),
+    soundSelect(settings.rules[k].sound, (v) => { settings.rules[k].sound = v; persist(); }),
+    el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(settings.rules[k].sound, undefined, false) }))));
+  $('giftRules').replaceChildren(...settings.giftRules.map(giftRow));
+}
+const loadLibrary = () => fetch('/api/sounds').then((r) => r.json()).then((l) => { library = l; renderSounds(); });
+$('addSound').onclick = () => $('soundFiles').click();
+$('soundFiles').onchange = async () => {
+  const files = [...$('soundFiles').files], problems = [];
+  for (const f of files) {
+    const r = await fetch('/api/sounds?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+    if (!r.ok) problems.push(`${f.name}: ${r.status === 413 ? 'too big (10 MB max)' : (await r.json().catch(() => ({}))).error || 'upload failed'}`);
+  }
+  $('soundFiles').value = '';
+  $('soundNote').textContent = problems.length ? problems.join(' ') : `Added ${files.length} file${files.length > 1 ? 's' : ''}.`;
+  loadLibrary();
+};
+$('addGift').onclick = () => {
+  settings.giftRules.push({ name: '', sound: 'builtin:sparkle', speak: true, tpl: '' });
+  persist(); renderSounds();
+  $('giftRules').lastChild.querySelector('input').focus();
+};
+$('sfxVol').value = settings.sfxVol; $('sfxV').textContent = settings.sfxVol;
+$('sfxVol').oninput = () => { settings.sfxVol = Number($('sfxVol').value); $('sfxV').textContent = settings.sfxVol; persist(); };
+renderSounds(); refreshGiftNames(); loadLibrary();
+fetch('/api/gifts').then((r) => r.json()).then((g) => { catalog = g; refreshGiftNames(); });
+
+// ---------- links to get the API keys, shown right in the status box when a key is the problem ----------
+const LINKS = {
+  ytApi: ['Turn on YouTube API', 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', true],
+  ytKey: ['Get API key', 'https://console.cloud.google.com/apis/credentials', true],
+  euler: ['Get Euler Stream key', 'https://www.eulerstream.com/dashboard', false],
+};
+function showStatusHelp(d) {
+  const links = [];
+  if (d.state === 'error' && d.platform === 'youtube' && /API key|YouTube Data API/i.test(d.message)) links.push(LINKS.ytApi, LINKS.ytKey);
+  if (/Euler/i.test(d.message)) links.push(LINKS.euler);
+  $('statusActions').hidden = !links.length;
+  $('statusActions').replaceChildren(...links.map(([text, href, primary]) =>
+    el('a', { className: 'btn' + (primary ? ' primary' : ''), textContent: text, href, target: '_blank', rel: 'noopener' })));
+}
+
 // live feed from the server
 const es = new EventSource('/events');
 es.onmessage = (m) => {
   const d = JSON.parse(m.data);
-  if (d.type === 'status') { $('status').textContent = d.message; $('status').className = d.state; }
+  if (d.type === 'status') { $('statusMsg').textContent = d.message; $('status').className = d.state; showStatusHelp(d); }
+  else if (d.type === 'gifts') { catalog = d.gifts; refreshGiftNames(); }
   else if (d.type === 'event') handleEvent(d);
 };

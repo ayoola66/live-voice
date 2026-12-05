@@ -130,21 +130,28 @@ async function connectYouTube() {
     const search = await yt('search', { part: 'id', channelId, eventType: 'live', type: 'video', maxResults: 1 });
     const videoId = search.items?.[0]?.id?.videoId;
     if (!videoId) throw new Error(`${handle} is not live right now. Go live first, then connect.`);
-    const vid = await yt('videos', { part: 'liveStreamingDetails', id: videoId });
+    const vid = await yt('videos', { part: 'liveStreamingDetails,snippet', id: videoId });
     const liveChatId = vid.items?.[0]?.liveStreamingDetails?.activeLiveChatId;
     if (!liveChatId) throw new Error('This live stream has no active chat.');
-    setStatus('connected', 'youtube', `Connected to ${handle} live chat`);
+    const title = vid.items?.[0]?.snippet?.title;
+    setStatus('connected', 'youtube', `Connected to ${handle} live chat${title ? ` ("${title}")` : ''}`);
 
     let pageToken = '';
     let first = true; // first page is chat history: skip it
+    let polls = 0, seen = 0, history = 0;
     while (!session.stop) {
       const params = { part: 'snippet,authorDetails', liveChatId, maxResults: 200 };
       if (pageToken) params.pageToken = pageToken;
       const page = await yt('liveChat/messages', params);
       pageToken = page.nextPageToken;
-      if (!first) for (const m of page.items || []) handleYouTubeMessage(m);
+      const items = page.items || [];
+      if (first) history = items.length;
+      else { seen += items.length; for (const m of items) handleYouTubeMessage(m); }
       first = false;
+      polls++;
       const wait = Math.max(page.pollingIntervalMillis || 0, config.youtubePollSeconds * 1000);
+      // Heartbeat: proves the connection is alive even when the chat is quiet.
+      push('pulse', { platform: 'youtube', polls, seen, history, waitMs: wait, at: Date.now() });
       await new Promise((r) => setTimeout(r, wait));
     }
   } catch (err) {

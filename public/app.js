@@ -394,11 +394,39 @@ function showStatusHelp(d) {
     el('a', { className: 'btn' + (primary ? ' primary' : ''), textContent: text, href, target: '_blank', rel: 'noopener' })));
 }
 
+// ---------- connection proof: heartbeat line + spoken confirmation ----------
+const live = { state: '', platform: '', pulse: null, events: 0, lastEventAt: 0 };
+const ago = (t) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`; };
+function renderLive() {
+  const on = live.state === 'connected';
+  $('liveLine').hidden = !on;
+  $('ytNote').hidden = !(on && live.platform === 'youtube');
+  if (!on) return;
+  const name = live.platform === 'youtube' ? 'YouTube' : 'TikTok';
+  const ev = live.events ? `${live.events} event${live.events > 1 ? 's' : ''} received, last ${ago(live.lastEventAt)}` : 'no events yet';
+  let line = `Listening to ${name} · ${ev}`;
+  const p = live.pulse;
+  if (live.platform === 'youtube') {
+    line = p ? `Checked YouTube chat ${ago(p.at)} (check #${p.polls}, next in about ${Math.round(p.waitMs / 1000)}s) · ${p.seen} new chat item${p.seen === 1 ? '' : 's'} since connecting · ${live.events} in the activity list`
+      : 'Connected. Waiting for the first chat check...';
+  }
+  $('liveLine').textContent = line;
+}
+setInterval(renderLive, 1000);
+
 // live feed from the server
 const es = new EventSource('/events');
 es.onmessage = (m) => {
   const d = JSON.parse(m.data);
-  if (d.type === 'status') { $('statusMsg').textContent = d.message; $('status').className = d.state; showStatusHelp(d); }
+  if (d.type === 'status') {
+    $('statusMsg').textContent = d.message; $('status').className = d.state; showStatusHelp(d);
+    const justConnected = d.state === 'connected' && live.state !== 'connected';
+    if (d.state !== 'connected' || justConnected) { live.pulse = null; live.events = 0; live.lastEventAt = 0; }
+    live.state = d.state; live.platform = d.platform || '';
+    if (justConnected) enqueue(`Connected to ${d.platform === 'youtube' ? 'YouTube' : 'TikTok'}. Listening now.`, 1);
+    renderLive();
+  }
+  else if (d.type === 'pulse') { live.pulse = d; renderLive(); }
   else if (d.type === 'gifts') { catalog = d.gifts; refreshGiftNames(); }
-  else if (d.type === 'event') handleEvent(d);
+  else if (d.type === 'event') { live.events++; live.lastEventAt = Date.now(); handleEvent(d); renderLive(); }
 };

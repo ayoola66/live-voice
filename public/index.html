@@ -25,7 +25,12 @@
   .seg.small button { padding:6px 12px; font-size:13px; }
   .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
   #status { margin-top:12px; padding:10px 12px; border-radius:8px; background:var(--panel); border-left:4px solid var(--dim); }
-  #status.connected { border-color:var(--ok); } #status.error { border-color:var(--bad); } #status.connecting { border-color:var(--warn); }
+  #status.connected { border-color:var(--ok); background:color-mix(in srgb, var(--ok) 14%, var(--panel)); font-weight:600; }
+  #status.connected #statusMsg::before { content:"● "; color:var(--ok); }
+  #liveLine { font-weight:400; }
+  #status.connected #statusMsg::before { animation: blink 1.6s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity:.35; } }
+  #status.error { border-color:var(--bad); } #status.connecting { border-color:var(--warn); }
   label { display:block; color:var(--dim); font-size:13px; margin:10px 0 4px; }
   input[type=text], input[type=password], input[type=number], select, textarea { width:100%; font:inherit; color:var(--text); background:var(--field); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
   textarea { min-height:60px; resize:vertical; }
@@ -70,6 +75,8 @@
     </div>
     <div id="status">
       <span id="statusMsg">Not connected</span>
+      <div id="liveLine" class="hint" hidden></div>
+      <div id="ytNote" class="hint" hidden>YouTube does not tell apps when someone joins or subscribes. It only reports chat messages, Super Chats and new members. To test, send a chat message from your other account.</div>
       <div id="statusActions" hidden></div>
     </div>
   </section>

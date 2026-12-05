@@ -275,9 +275,23 @@ function showConfig(c) {
   $('tiktokUsername').value = c.tiktokUsername; $('youtubeHandle').value = c.youtubeHandle;
   $('youtubePollSeconds').value = c.youtubePollSeconds;
   $('youtubeApiKey').value = ''; $('eulerApiKey').value = '';
-  $('ytKeyState').textContent = c.has_youtubeApiKey ? '(saved)' : '(not set)';
-  $('euKeyState').textContent = c.has_eulerApiKey ? '(saved)' : '(not set)';
+  showKeyState('youtubeApiKey', 'ytKeyState', c.has_youtubeApiKey);
+  showKeyState('eulerApiKey', 'euKeyState', c.has_eulerApiKey);
+  showPollHint();
 }
+// A saved key is never sent back to the browser, so show dots in the empty box to prove one is stored.
+function showKeyState(inputId, labelId, has) {
+  $(inputId).placeholder = has ? '••••••••••••••••••••  saved (type a new key to replace it)' : 'Paste your key here';
+  $(labelId).textContent = has ? '✓ saved' : '(not set)';
+  $(labelId).style.color = has ? 'var(--ok)' : '';
+}
+// YouTube chat polling costs about 5 quota units per check, and the free quota is 10,000 units a day.
+function showPollHint() {
+  const s = Math.max(3, Number($('youtubePollSeconds').value) || 8);
+  const hours = Math.round((10000 * s) / 18000 * 10) / 10;
+  $('pollHint').textContent = `About ${hours} hours of live per day on the free quota. Lower = faster voice, fewer hours.`;
+}
+$('youtubePollSeconds').oninput = showPollHint;
 fetch('/api/config').then((r) => r.json()).then(showConfig);
 $('save').onclick = async () => {
   showConfig(await post('/api/config', Object.fromEntries(FIELDS.map((f) => [f, $(f).value]))));

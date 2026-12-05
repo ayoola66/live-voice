@@ -21,6 +21,15 @@ const settings = {
 };
 const persist = () => localStorage.setItem('livevoice', JSON.stringify(settings));
 
+// ---------- theme (Day / System / Night) ----------
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('livevoice-theme', t);
+  document.querySelectorAll('#theme button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+}
+document.querySelectorAll('#theme button').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.t)));
+setTheme(document.documentElement.dataset.theme);
+
 // ---------- cleaning text before it is spoken ----------
 function clean(s, max) {
   return String(s || '')
@@ -144,9 +153,9 @@ function logEvent(e, spoken) {
 let platform = 'tiktok';
 function setPlatform(p) {
   platform = p;
-  document.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
+  document.querySelectorAll('#platform button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
 }
-document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => setPlatform(b.dataset.p)));
+document.querySelectorAll('#platform button').forEach((b) => (b.onclick = () => setPlatform(b.dataset.p)));
 
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
 $('connect').onclick = () => { enqueue('Voice is on'); post('/api/connect', { platform }); };

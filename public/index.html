@@ -4,8 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LiveVoice</title>
+<script>document.documentElement.dataset.theme = localStorage.getItem("livevoice-theme") || "light";</script>
 <style>
-  :root { --bg:#11131a; --card:#1b1f2a; --line:#2c3242; --text:#eef0f6; --dim:#9aa3b8; --accent:#7c5cff; --ok:#2ecc8f; --bad:#ff5d6c; --warn:#f5b942; }
+  :root, :root[data-theme="dark"] { color-scheme:dark; --bg:#11131a; --card:#1b1f2a; --line:#2c3242; --text:#eef0f6; --dim:#9aa3b8; --accent:#7c5cff; --on-accent:#fff; --ok:#2ecc8f; --bad:#ff5d6c; --warn:#f5b942; --btn:#262b3a; --panel:#232838; --field:#12151d; }
+  :root[data-theme="light"] { color-scheme:light; --bg:#f4f6fb; --card:#ffffff; --line:#d9deea; --text:#1a1e2b; --dim:#5b6479; --accent:#6a4cf0; --on-accent:#fff; --ok:#1a9d6b; --bad:#d93a4b; --warn:#b97a00; --btn:#eef1f8; --panel:#eef1f8; --field:#ffffff; }
+  @media (prefers-color-scheme: light) { :root[data-theme="system"] { color-scheme:light; --bg:#f4f6fb; --card:#ffffff; --line:#d9deea; --text:#1a1e2b; --dim:#5b6479; --accent:#6a4cf0; --ok:#1a9d6b; --bad:#d93a4b; --warn:#b97a00; --btn:#eef1f8; --panel:#eef1f8; --field:#ffffff; } }
   * { box-sizing: border-box; }
   body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
   main { max-width: 980px; margin: 0 auto; padding: 20px; display:grid; gap:16px; grid-template-columns: 1fr 1fr; }
@@ -13,17 +16,18 @@
   h1 { font-size: 22px; margin:0; } h2 { font-size: 15px; margin:0 0 10px; color:var(--dim); font-weight:600; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
   .wide { grid-column: 1 / -1; }
-  button { font:inherit; color:var(--text); background:#262b3a; border:1px solid var(--line); border-radius:8px; padding:8px 14px; cursor:pointer; }
+  button { font:inherit; color:var(--text); background:var(--btn); border:1px solid var(--line); border-radius:8px; padding:8px 14px; cursor:pointer; }
   button:hover { border-color: var(--accent); }
-  button.primary { background:var(--accent); border-color:var(--accent); font-weight:600; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
   .seg { display:inline-flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
   .seg button { border:0; border-radius:0; padding:10px 22px; background:transparent; }
-  .seg button.on { background:var(--accent); font-weight:600; }
+  .seg button.on { background:var(--accent); color:var(--on-accent); font-weight:600; }
+  .seg.small button { padding:6px 12px; font-size:13px; }
   .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  #status { margin-top:12px; padding:10px 12px; border-radius:8px; background:#232838; border-left:4px solid var(--dim); }
+  #status { margin-top:12px; padding:10px 12px; border-radius:8px; background:var(--panel); border-left:4px solid var(--dim); }
   #status.connected { border-color:var(--ok); } #status.error { border-color:var(--bad); } #status.connecting { border-color:var(--warn); }
   label { display:block; color:var(--dim); font-size:13px; margin:10px 0 4px; }
-  input[type=text], input[type=password], input[type=number], select, textarea { width:100%; font:inherit; color:var(--text); background:#12151d; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  input[type=text], input[type=password], input[type=number], select, textarea { width:100%; font:inherit; color:var(--text); background:var(--field); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
   textarea { min-height:60px; resize:vertical; }
   .rule { display:grid; grid-template-columns: 90px 1fr; gap:10px; align-items:center; margin-bottom:8px; }
   .rule label { margin:0; display:flex; gap:6px; align-items:center; color:var(--text); font-size:14px; }
@@ -39,13 +43,13 @@
 <main>
   <header>
     <h1>LiveVoice</h1>
-    <div class="row"><span class="hint" id="queueInfo">Queue: 0</span><button id="skip">Skip</button><button id="mute">Mute</button></div>
+    <div class="row"><div class="seg small" id="theme" role="group" aria-label="Theme"><button data-t="light">Day</button><button data-t="system">System</button><button data-t="dark">Night</button></div><span class="hint" id="queueInfo">Queue: 0</span><button id="skip">Skip</button><button id="mute">Mute</button></div>
   </header>
 
   <section class="card wide">
     <h2>I am streaming on</h2>
     <div class="row">
-      <div class="seg"><button data-p="tiktok">TikTok</button><button data-p="youtube">YouTube</button></div>
+      <div class="seg" id="platform"><button data-p="tiktok">TikTok</button><button data-p="youtube">YouTube</button></div>
       <button class="primary" id="connect">Connect</button>
       <button id="disconnect">Disconnect</button>
     </div>

@@ -7,13 +7,20 @@ Speaks out loud when people join, gift, follow or share on your TikTok or YouTub
 2. In this folder: `npm install`, then `npm start`.
 3. Open http://localhost:3000 in Chrome or Edge, pick TikTok or YouTube, press Connect.
 
-Accounts and keys are saved in `config.json`; voice settings are saved in the browser.
+Everything you set is saved on your computer, in the folder next to `server.js`, so it is still there after a refresh, a restart or a reboot:
+- `config.json`: your usernames, API keys and YouTube check interval.
+- `settings.json`: what to say, sounds, blocked words, voice, theme. TikTok and YouTube each keep their own rows. Changes save by themselves; the Save button at the top forces a save.
+- `sounds/`: your sound files.
+- `livevoice.log`: the same text as the Log card in the app (what worked, what failed).
+
+## Sharing LiveVoice with others
+Do not zip the folder by hand: `config.json` holds your API keys. Run `npm run pack` instead. It makes `../LiveVoice-share.zip` without your keys, settings, log or sound files (Mac and Linux; it needs the `zip` command). If you share through git, those files are already ignored. Whoever receives it starts with blank accounts and default messages, and fills in their own under Accounts.
 
 ## YouTube API key (one-time)
 1. Go to console.cloud.google.com and create a project.
 2. Enable "YouTube Data API v3".
 3. Credentials > Create credentials > API key.
-4. Paste it under Accounts and press Save.
+4. Pick YouTube at the top, paste it under Accounts and click out of the box (it saves by itself).
 
 ## TikTok
 No key needed. You must already be live before pressing Connect.

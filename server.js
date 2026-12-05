@@ -8,8 +8,8 @@ const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-liv
 const CONFIG_PATH = path.join(__dirname, 'config.json');
 const DEFAULTS = {
   platform: 'tiktok',
-  tiktokUsername: 'coachaog',
-  youtubeHandle: 'coachaog',
+  tiktokUsername: '',
+  youtubeHandle: '',
   youtubeApiKey: '',
   eulerApiKey: '',
   youtubePollSeconds: 8,
@@ -39,6 +39,32 @@ function setStatus(state, platform, message) {
   status = { state, platform, message };
   console.log(`[${platform || '-'}] ${state}: ${message}`);
   push('status', status);
+  log(state === 'error' ? 'error' : state === 'connected' ? 'ok' : 'info', platform || 'app', message);
+}
+
+// ---- Log: everything that worked or failed, kept in memory (last 1000) and in livevoice.log ----
+const LOG_PATH = path.join(__dirname, 'livevoice.log');
+const LOG_LEVELS = ['ok', 'info', 'skip', 'warn', 'error'];
+try { if (fs.statSync(LOG_PATH).size > 2_000_000) fs.truncateSync(LOG_PATH); } catch {}
+const logs = [];
+let logId = 0;
+function log(level, src, msg) {
+  const entry = { id: ++logId, t: Date.now(), level: LOG_LEVELS.includes(level) ? level : 'info', src: String(src).slice(0, 20), msg: String(msg).slice(0, 600) };
+  logs.push(entry);
+  if (logs.length > 1000) logs.shift();
+  try { fs.appendFileSync(LOG_PATH, `${new Date(entry.t).toISOString()} [${entry.level}] ${entry.src}: ${entry.msg}\n`); } catch {}
+  push('log', { entry });
+}
+
+// ---- Settings (what to say, sounds, voice, per platform): saved on disk, not only in the browser ----
+const SETTINGS_PATH = path.join(__dirname, 'settings.json');
+function loadSettings() {
+  try { return JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8')); } catch { return null; }
+}
+function saveSettings(s) {
+  const tmp = SETTINGS_PATH + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
+  fs.renameSync(tmp, SETTINGS_PATH); // never leave a half-written file
 }
 // ---- TikTok gift catalog: only available while a live is running, so it is cached on disk ----
 const GIFT_CACHE_PATH = path.join(__dirname, 'gifts-cache.json');
@@ -55,13 +81,54 @@ function saveGiftCatalog(list) {
 
 // Every platform is reduced to this one event shape.
 function emit(platform, kind, user, extra = {}) {
-  push('event', { platform, kind, user: user || 'someone', ...extra });
+  push('event', { platform, kind, user: user || '', ...extra });
+}
+
+// TikTok sends a streakable gift (like Rose) many times while a fan taps, then one final event with
+// repeatEnd when the streak finishes. We speak once, on that final event. If TikTok never sends it,
+// a timer speaks the last count anyway so a gift is never lost.
+const STREAK_FALLBACK_MS = 6000;
+const streaks = new Map(); // key -> { timer, firstAt, last, announced }
+function clearStreaks() { for (const s of streaks.values()) clearTimeout(s.timer); streaks.clear(); }
+function onTikTokGift(d, nameOf) {
+  const giftName = d.giftDetails?.giftName || d.extendedGiftInfo?.name || 'a gift';
+  const who = nameOf(d) || 'someone';
+  const streakable = d.giftDetails?.giftType === 1;
+  const key = `${d.user?.userId || who}:${d.giftId ?? giftName}`;
+  const data = { giftName, count: d.repeatCount || 1, diamonds: d.giftDetails?.diamondCount || 0 };
+  const announce = (why) => {
+    log('ok', 'tiktok', `Gift: ${who} sent ${data.count} × ${giftName} (${why})`);
+    emit('tiktok', 'gift', nameOf(d), data);
+  };
+  let s = streaks.get(key);
+  if (!streakable) return announce('single gift');
+  if (!d.repeatEnd) {
+    if (s?.announced) { clearTimeout(s.timer); s = null; } // a new streak after an old one
+    if (!s) {
+      log('info', 'tiktok', `Gift streak started: ${who} sent ${giftName}. Waiting for the streak to end before speaking.`);
+      s = { firstAt: Date.now(), announced: false };
+      streaks.set(key, s);
+    } else clearTimeout(s.timer);
+    s.last = data;
+    s.timer = setTimeout(() => {
+      Object.assign(data, s.last);
+      announce(`TikTok sent no end-of-streak signal, spoke after ${STREAK_FALLBACK_MS / 1000}s of quiet`);
+      s.announced = true;
+      s.timer = setTimeout(() => streaks.delete(key), 60000); // remember it so a late end event is not spoken twice
+    }, STREAK_FALLBACK_MS);
+    return;
+  }
+  // repeatEnd: the streak is over
+  if (s?.announced) { clearTimeout(s.timer); streaks.delete(key); return log('info', 'tiktok', `Late end-of-streak for ${giftName} from ${who} ignored (already spoken)`); }
+  if (s) { clearTimeout(s.timer); streaks.delete(key); announce(`streak ended, ${Math.round((Date.now() - s.firstAt) / 100) / 10}s after the first tap`); }
+  else announce('streak ended');
 }
 
 // ---- TikTok (unofficial: reverse-engineered connection via tiktok-live-connector) ----
 let tiktok = null;
 async function connectTikTok() {
   const username = config.tiktokUsername.replace(/^@/, '').trim();
+  if (!username) return setStatus('error', 'tiktok', 'Type your TikTok username under Accounts first.');
   setStatus('connecting', 'tiktok', `Connecting to @${username}...`);
   const conn = new TikTokLiveConnection(username, {
     signApiKey: config.eulerApiKey || undefined,
@@ -77,20 +144,15 @@ async function connectTikTok() {
   conn.on(WebcastEvent.SHARE, (d) => emit('tiktok', 'share', name(d)));
   conn.on(WebcastEvent.LIKE, (d) => emit('tiktok', 'like', name(d), { count: d.likeCount }));
   conn.on(WebcastEvent.CHAT, (d) => emit('tiktok', 'chat', name(d), { text: d.comment }));
-  conn.on(WebcastEvent.GIFT, (d) => {
-    // Streakable gifts fire repeatedly; only announce when the streak ends.
-    if (d.giftDetails?.giftType === 1 && !d.repeatEnd) return;
-    emit('tiktok', 'gift', name(d), {
-      giftName: d.giftDetails?.giftName || d.extendedGiftInfo?.name || 'a gift',
-      count: d.repeatCount || 1,
-      diamonds: d.giftDetails?.diamondCount || 0,
-    });
-  });
+  conn.on(WebcastEvent.GIFT, (d) => onTikTokGift(d, name));
   conn.on(WebcastEvent.STREAM_END, () => setStatus('idle', 'tiktok', 'The live has ended'));
   conn.on(ControlEvent.DISCONNECTED, () => {
     if (tiktok === conn) setStatus('idle', 'tiktok', 'Disconnected');
   });
-  conn.on(ControlEvent.ERROR, (e) => console.log('[tiktok] error:', e?.info || e?.message || e));
+  conn.on(ControlEvent.ERROR, (e) => {
+    console.log('[tiktok] error:', e?.info || e?.message || e);
+    log('error', 'tiktok', `TikTok connection error: ${e?.info || e?.message || e}`);
+  });
 
   try {
     const state = await conn.connect();
@@ -124,6 +186,7 @@ async function connectYouTube() {
   const session = { stop: false };
   youtube = session;
   const handle = '@' + config.youtubeHandle.replace(/^@/, '').trim();
+  if (handle === '@') return setStatus('error', 'youtube', 'Type your YouTube handle under Accounts first.');
   if (!config.youtubeApiKey) return setStatus('error', 'youtube', 'Add your YouTube API key under Accounts first.');
   setStatus('connecting', 'youtube', `Looking for a live stream on ${handle}...`);
   try {
@@ -142,6 +205,7 @@ async function connectYouTube() {
     let pageToken = '';
     let first = true; // first page is chat history: skip it
     let polls = 0, seen = 0, history = 0;
+    let lastLogged = 0;
     while (!session.stop) {
       const params = { part: 'snippet,authorDetails', liveChatId, maxResults: 200 };
       if (pageToken) params.pageToken = pageToken;
@@ -150,8 +214,10 @@ async function connectYouTube() {
       const items = page.items || [];
       if (first) history = items.length;
       else { seen += items.length; for (const m of items) handleYouTubeMessage(m); }
+      if (polls === 0) log('info', 'youtube', `First chat check done: ${history} older chat messages skipped, now listening for new ones.`);
       first = false;
       polls++;
+      if (seen !== lastLogged) { log('info', 'youtube', `${seen - lastLogged} new chat item${seen - lastLogged === 1 ? '' : 's'} received (${seen} since connecting)`); lastLogged = seen; }
       const wait = Math.max(page.pollingIntervalMillis || 0, config.youtubePollSeconds * 1000);
       // Heartbeat: proves the connection is alive even when the chat is quiet.
       push('pulse', { platform: 'youtube', polls, seen, history, waitMs: wait, at: Date.now() });
@@ -182,6 +248,7 @@ function handleYouTubeMessage(m) {
 }
 
 async function disconnectAll() {
+  clearStreaks();
   if (tiktok) { const c = tiktok; tiktok = null; try { await c.disconnect(); } catch {} }
   if (youtube) { youtube.stop = true; youtube = null; }
 }
@@ -209,6 +276,15 @@ app.post('/api/config', (req, res) => {
   saveConfig();
   res.json(publicConfig());
 });
+app.get('/api/settings', (req, res) => res.json(loadSettings()));
+app.put('/api/settings', (req, res) => {
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Settings must be an object.' });
+  try { saveSettings(req.body); res.json({ ok: true, at: Date.now() }); }
+  catch (err) { log('error', 'app', `Could not save settings.json: ${err.message}`); res.status(500).json({ error: err.message }); }
+});
+app.get('/api/log', (req, res) => res.json(logs));
+app.post('/api/log', (req, res) => { log(req.body?.level, req.body?.src || 'app', req.body?.msg || ''); res.json({ ok: true }); });
+app.delete('/api/log', (req, res) => { logs.length = 0; push('logcleared', {}); res.json({ ok: true }); });
 app.post('/api/connect', async (req, res) => {
   const platform = req.body.platform === 'youtube' ? 'youtube' : 'tiktok';
   config.platform = platform;
@@ -277,13 +353,23 @@ app.post('/api/tts', (req, res) => {
 
 // Fake events so you can test voices without being live.
 app.post('/api/simulate', (req, res) => {
-  const names = ['Ada', 'Tunde 🔥', 'Maria_92', 'xX_Sam_Xx', 'Chidi', 'Lena'];
+  const names = ['Ada', 'Tunde 🔥', 'Maria_92', 'xX_Sam_Xx', 'Chidi', 'Lena', 'user68465466'];
   const user = names[Math.floor(Math.random() * names.length)];
   const kind = req.body.kind;
-  const extra = kind === 'gift' ? { giftName: String(req.body.giftName || 'Rose').slice(0, 60), count: 5 }
+  const platform = req.body.platform === 'youtube' ? 'youtube' : 'tiktok';
+  if (kind === 'gift-streak') {
+    // Acts like a real fan tapping Rose three times. noEnd: TikTok never sends the end signal.
+    const gift = (n, end) => ({ user: { nickname: 'Ada', userId: 'sim' }, giftId: 5655, giftDetails: { giftName: String(req.body.giftName || 'Rose'), giftType: 1, diamondCount: 1 }, repeatCount: n, repeatEnd: end });
+    const nameOf = (d) => d.user.nickname;
+    [1, 2, 3].forEach((n, i) => setTimeout(() => onTikTokGift(gift(n, false), nameOf), i * 600));
+    if (!req.body.noEnd) setTimeout(() => onTikTokGift(gift(3, true), nameOf), 1200 + 3000);
+    return res.json({ ok: true });
+  }
+  const gifts = platform === 'youtube' ? { giftName: 'a £5.00 Super Chat', count: 1 } : { giftName: String(req.body.giftName || 'Rose').slice(0, 60), count: 5 };
+  const extra = kind === 'gift' ? gifts
     : kind === 'chat' ? { text: 'Hello coach, great stream!' }
     : kind === 'like' ? { count: 15 } : {};
-  emit(config.platform, kind, user, extra);
+  emit(platform, kind, user, extra);
   res.json({ ok: true });
 });
 

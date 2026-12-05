@@ -5,7 +5,8 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node server.js"
+    "start": "node server.js",
+    "pack": "zip -r ../LiveVoice-share.zip . -x 'node_modules/*' '.git/*' 'config.json' 'settings.json' 'livevoice.log' 'gifts-cache.json' 'sounds/*' '*.DS_Store'"
   },
   "keywords": [],
   "author": "",

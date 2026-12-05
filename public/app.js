@@ -1,50 +1,151 @@
 const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
 
-// ---------- settings (saved in this browser) ----------
+// Everything that happens is written to the Log card (and to livevoice.log on disk) through the server.
+const clog = (level, src, msg) => { fetch('/api/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ level, src, msg }) }).catch(() => {}); };
+
+// ---------- what each platform can do ----------
+// TikTok and YouTube have different events, so each has its own rows, messages and sounds.
+const PLATFORM_NAME = { tiktok: 'TikTok', youtube: 'YouTube' };
 const KINDS = {
-  join:   { label: 'Joins',   on: true,  tpl: 'Welcome {user}' },
-  gift:   { label: 'Gifts',   on: true,  tpl: 'Thank you {user} for {count} {gift}' },
-  follow: { label: 'Follows', on: true,  tpl: 'Thanks for the follow, {user}' },
-  share:  { label: 'Shares',  on: true,  tpl: '{user} shared the live. Thank you' },
-  like:   { label: 'Likes',   on: false, tpl: 'Thanks for the likes, {user}' },
-  chat:   { label: 'Chat',    on: false, tpl: '{user} says {text}' },
+  tiktok: {
+    join:   { label: 'Joins',   sim: 'Join',   on: true,  tpl: 'Welcome {user}' },
+    gift:   { label: 'Gifts',   sim: 'Gift',   on: true,  tpl: 'Thank you {user} for {count} {gift}' },
+    follow: { label: 'Follows', sim: 'Follow', on: true,  tpl: 'Thanks for the follow, {user}' },
+    share:  { label: 'Shares',  sim: 'Share',  on: true,  tpl: '{user} shared the live. Thank you' },
+    like:   { label: 'Likes',   sim: 'Like',   on: false, tpl: 'Thanks for the likes, {user}' },
+    chat:   { label: 'Chat',    sim: 'Chat',   on: false, tpl: '{user} says {text}' },
+  },
+  youtube: {
+    chat:   { label: 'Chat',        sim: 'Chat',       on: true, tpl: '{user} says {text}' },
+    gift:   { label: 'Super Chats', sim: 'Super Chat', on: true, tpl: 'Thank you {user} for {count} {gift}' },
+    follow: { label: 'New members', sim: 'New member', on: true, tpl: 'Welcome new member {user}, thank you' },
+  },
 };
-const saved = JSON.parse(localStorage.getItem('livevoice') || '{}');
-const settings = {
-  rules: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, { on: v.on, tpl: v.tpl, sound: '', ...(saved.rules?.[k] || {}) }])),
-  giftRules: saved.giftRules || [],   // { name, sound, speak, tpl }
-  sfxVol: saved.sfxVol ?? 0.8,
-  blocked: saved.blocked || '',
-  engine: saved.engine || 'browser',
-  voice: saved.voice || '',
-  kokoroVoice: saved.kokoroVoice || 'af_heart',
-  rate: saved.rate ?? 1,
-  vol: saved.vol ?? 1,
-};
-const persist = () => localStorage.setItem('livevoice', JSON.stringify(settings));
+
+// ---------- settings: saved on the server (settings.json), not only in this browser ----------
+function buildSettings(stored) {
+  const st = stored || {}, c = st.common || {};
+  const settings = {
+    common: {
+      sfxVol: c.sfxVol ?? 0.8,
+      // blockedWords is a list; older saves kept one comma-separated string called blocked
+      blockedWords: Array.isArray(c.blockedWords) ? c.blockedWords : String(c.blocked || '').split(',').map((w) => w.trim()).filter(Boolean),
+      engine: c.engine || 'browser', voice: c.voice || '',
+      kokoroVoice: c.kokoroVoice || 'af_heart', rate: c.rate ?? 1, vol: c.vol ?? 1,
+      skipDefaultNames: c.skipDefaultNames ?? true, theme: c.theme || '',
+    },
+  };
+  for (const p of Object.keys(KINDS)) {
+    const sp = st[p] || {};
+    settings[p] = { rules: Object.fromEntries(Object.entries(KINDS[p]).map(([k, v]) => [k, { on: v.on, tpl: v.tpl, sound: '', ...(sp.rules?.[k] || {}) }])) };
+  }
+  settings.tiktok.giftRules = Array.isArray(st.tiktok?.giftRules) ? st.tiktok.giftRules : [];
+  settings.tiktok.seenGifts = Array.isArray(st.tiktok?.seenGifts) ? st.tiktok.seenGifts : [];
+  return settings;
+}
+// First run after the upgrade: bring over what was kept in this browser before, as the TikTok settings.
+function fromOldBrowserStorage() {
+  const old = JSON.parse(localStorage.getItem('livevoice') || '{}');
+  const { rules, giftRules, ...common } = old;
+  return {
+    common: { ...common, theme: localStorage.getItem('livevoice-theme') || '' },
+    tiktok: { rules, giftRules, seenGifts: JSON.parse(localStorage.getItem('livevoice-gifts') || '[]') },
+  };
+}
+const storedSettings = await fetch('/api/settings').then((r) => r.json()).catch(() => null);
+const settings = buildSettings(storedSettings || fromOldBrowserStorage());
+const C = settings.common;
+
+let saveTimer = null, dirty = false;
+function setSaveState(text, bad = false) { $('saveState').textContent = text; $('saveState').className = bad ? 'bad' : ''; }
+const timeNow = () => new Date().toLocaleTimeString([], { hour12: false });
+function persist() { dirty = true; setSaveState('Saving...'); clearTimeout(saveTimer); saveTimer = setTimeout(saveSettings, 400); }
+async function saveSettings() {
+  clearTimeout(saveTimer); dirty = false;
+  try {
+    const r = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `server said ${r.status}`);
+    setSaveState(`✓ Saved ${timeNow()}`);
+  } catch (err) {
+    dirty = true;
+    setSaveState(`Not saved: ${err.message}`, true);
+    clog('error', 'app', `Could not save settings: ${err.message}`);
+  }
+}
+addEventListener('pagehide', () => {
+  if (dirty) fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings), keepalive: true });
+});
+if (!storedSettings) saveSettings(); // create settings.json on first run
+else setSaveState('✓ Settings loaded from settings.json');
 
 // ---------- theme (Day / System / Night) ----------
-function setTheme(t) {
+function setTheme(t, save = true) {
   document.documentElement.dataset.theme = t;
   localStorage.setItem('livevoice-theme', t);
   document.querySelectorAll('#theme button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
+  if (save && C.theme !== t) { C.theme = t; persist(); }
 }
 document.querySelectorAll('#theme button').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.t)));
-setTheme(document.documentElement.dataset.theme);
+setTheme(C.theme || document.documentElement.dataset.theme, false);
+
+// ---------- the Log card ----------
+let maxLogId = 0, logFilter = 'all';
+const logEntries = [];
+const isProblem = (l) => l === 'warn' || l === 'error';
+function addLog(e) {
+  if (e.id <= maxLogId) return;
+  maxLogId = e.id;
+  logEntries.push(e); if (logEntries.length > 500) logEntries.shift();
+  const row = el('div', { className: e.level, hidden: logFilter === 'problems' && !isProblem(e.level) },
+    el('span', { className: 't', textContent: new Date(e.t).toLocaleTimeString([], { hour12: false }) }),
+    el('span', { className: 'l', textContent: e.level }),
+    el('span', { className: 's', textContent: e.src }),
+    el('span', { className: 'm', textContent: e.msg }));
+  row.dataset.level = e.level;
+  $('syslog').prepend(row);
+  while ($('syslog').children.length > 500) $('syslog').lastChild.remove();
+}
+document.querySelectorAll('#logFilter button').forEach((b) => (b.onclick = () => {
+  logFilter = b.dataset.f;
+  document.querySelectorAll('#logFilter button').forEach((x) => x.classList.toggle('on', x === b));
+  for (const row of $('syslog').children) row.hidden = logFilter === 'problems' && !isProblem(row.dataset.level);
+}));
+$('logClear').onclick = () => fetch('/api/log', { method: 'DELETE' });
+$('logCopy').onclick = async () => {
+  const text = logEntries.map((e) => `${new Date(e.t).toISOString()} [${e.level}] ${e.src}: ${e.msg}`).join('\n');
+  try { await navigator.clipboard.writeText(text); $('logNote').textContent = `Copied ${logEntries.length} lines.`; }
+  catch { $('logNote').textContent = 'Could not copy. The same text is in livevoice.log next to server.js.'; }
+};
+// Skips are counted and summarised every 15 seconds, so a busy live does not bury the log.
+const skips = new Map();
+function noteSkip(reason, example) {
+  const s = skips.get(reason) || { n: 0, ex: [] };
+  s.n++; if (example && s.ex.length < 3 && !s.ex.includes(example)) s.ex.push(example);
+  skips.set(reason, s);
+}
+setInterval(() => {
+  for (const [reason, s] of skips) clog('skip', 'rules', `Not spoken (${s.n}): ${reason}${s.ex.length ? `. For example: ${s.ex.join(', ')}` : ''}`);
+  skips.clear();
+}, 15000);
 
 // ---------- cleaning text before it is spoken ----------
 function clean(s, max) {
   return String(s || '')
     .replace(/https?:\/\/\S+/g, '')
-    .replace(/[^\p{L}\p{N}\s'.,!?-]/gu, ' ') // drop emoji and symbols
+    .replace(/[^\p{L}\p{N}\p{Sc}\s'.,!?-]/gu, ' ') // drop emoji and symbols, keep currency signs
     .replace(/[_]+/g, ' ')
     .replace(/(.)\1{3,}/g, '$1$1')           // "heyyyyyy" -> "heyy"
     .replace(/\s+/g, ' ').trim().slice(0, max);
 }
 function isBlocked(s) {
   const text = String(s || '').toLowerCase();
-  return settings.blocked.split(',').map((w) => w.trim().toLowerCase()).filter(Boolean).some((w) => text.includes(w));
+  return C.blockedWords.some((w) => text.includes(w.toLowerCase()));
 }
+// TikTok gives accounts with no chosen name a name like "user68465466". Nobody wants that read aloud.
+const DEFAULT_NAME = /^user[\s_-]?\d{4,}$/i;
+const unnamed = (raw) => { const t = String(raw || '').trim(); return !t || DEFAULT_NAME.test(t) || !clean(t, 24); };
 const fill = (tpl, v) => tpl.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
 
 // ---------- speech queue ----------
@@ -53,12 +154,14 @@ let queue = [];      // { text, priority, sound }
 let speaking = false;
 let muted = false;
 let skipRequested = false;
+const soundLabel = (id) => (id.startsWith('builtin:') ? (BUILTIN[id]?.label || id) : id);
 function enqueue(text, priority = 0, sound = '') {
-  if ((!text && !sound) || muted) return;
+  if (!text && !sound) return;
+  if (muted) return noteSkip('Mute is on');
   if (queue.length >= MAX_QUEUE) {
-    if (!priority) return;                               // busy: drop low-priority lines
+    if (!priority) { clog('warn', 'voice', `Queue full (${MAX_QUEUE}), dropped: "${text}"`); return; } // busy: drop low-priority lines
     const i = queue.findLastIndex((q) => !q.priority);   // make room for a gift
-    if (i >= 0) queue.splice(i, 1);
+    if (i >= 0) { clog('warn', 'voice', `Queue full, dropped to make room for a gift: "${queue[i].text}"`); queue.splice(i, 1); }
   }
   if (priority) {
     const i = queue.findIndex((q) => !q.priority);
@@ -73,10 +176,11 @@ function pump() {
   const { text, sound } = queue.shift();
   speaking = true; skipRequested = false;
   $('queueInfo').textContent = `Queue: ${queue.length}`;
+  clog('ok', 'voice', text ? `Speaking: "${text}"${sound ? ` (sound: ${soundLabel(sound)})` : ''}` : `Playing sound: ${soundLabel(sound)}`);
   const done = () => { speaking = false; currentAudio = null; pump(); };
   const speak = () => {
     if (!text || skipRequested) return done();
-    if (settings.engine === 'kokoro') speakKokoro(text, done);
+    if (C.engine === 'kokoro') speakKokoro(text, done);
     else speakBrowser(text, done);
   };
   playSound(sound, speak);   // sound effect first, then the spoken line
@@ -94,13 +198,15 @@ const BUILTIN = {
 let audioCtx = null;
 function playBuiltin(def) {
   audioCtx ??= new AudioContext();
-  audioCtx.resume?.();
+  audioCtx.resume?.().then(() => {
+    if (audioCtx.state !== 'running') clog('error', 'sound', 'The browser is blocking sound. Click anywhere on this page once, then try again.');
+  }).catch(() => {});
   const t0 = audioCtx.currentTime + 0.02;
   for (const [freq, at, len, wave, level] of def.notes) {
     const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
     osc.type = wave; osc.frequency.setValueAtTime(freq, t0 + at);
     gain.gain.setValueAtTime(0.0001, t0 + at);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, level * settings.sfxVol), t0 + at + 0.01);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, level * C.sfxVol), t0 + at + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
     osc.connect(gain).connect(audioCtx.destination);
     osc.start(t0 + at); osc.stop(t0 + at + len + 0.05);
@@ -116,36 +222,38 @@ function playSound(id, done = () => {}, track = true) {
     return setTimeout(done, def.len * 1000);
   }
   const audio = new Audio('/sounds/' + encodeURIComponent(id));
-  audio.volume = settings.sfxVol;
+  audio.volume = C.sfxVol;
   if (track) currentAudio = audio;
   let finished = false;
-  const cap = setTimeout(() => audio.pause(), 20000); // never let one sound hold up the queue
-  const end = () => { if (finished) return; finished = true; clearTimeout(cap); done(); };
-  audio.onended = end; audio.onerror = end; audio.onpause = end; // pause = Skip
-  audio.play().catch(end);
+  const end = (problem) => { if (finished) return; finished = true; clearTimeout(cap); if (problem) clog('error', 'sound', `Sound "${id}" ${problem}`); done(); };
+  const cap = setTimeout(() => { clog('warn', 'sound', `Sound "${id}" was cut off after 20 seconds`); audio.pause(); }, 20000); // never let one sound hold up the queue
+  audio.onended = () => end(); audio.onerror = () => end('could not be loaded (file missing or not playable)'); audio.onpause = () => end(); // pause = Skip
+  audio.play().catch((err) => end(err.name === 'NotAllowedError' ? 'was blocked by the browser. Click anywhere on this page once, then try again.' : `failed to play: ${err.message}`));
 }
 function speakBrowser(text, done) {
   const u = new SpeechSynthesisUtterance(text);
-  const v = speechSynthesis.getVoices().find((x) => x.name === settings.voice);
+  const v = speechSynthesis.getVoices().find((x) => x.name === C.voice);
   if (v) u.voice = v;
-  u.rate = settings.rate; u.volume = settings.vol;
-  u.onend = done; u.onerror = done;
+  u.rate = C.rate; u.volume = C.vol;
+  u.onend = done;
+  u.onerror = (ev) => { if (!['canceled', 'interrupted'].includes(ev.error)) clog('error', 'voice', `Browser voice failed: ${ev.error}`); done(); };
   speechSynthesis.speak(u);
 }
 async function speakKokoro(text, done) {
   try {
     const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice: settings.kokoroVoice, speed: settings.rate }) });
+      body: JSON.stringify({ text, voice: C.kokoroVoice, speed: C.rate }) });
     if (!res.ok) throw new Error((await res.json()).error);
     const url = URL.createObjectURL(await res.blob());
     const audio = currentAudio = new Audio(url);
-    audio.volume = settings.vol;
+    audio.volume = C.vol;
     const end = () => { URL.revokeObjectURL(url); done(); };
     audio.onended = end; audio.onerror = end; audio.onpause = end; // pause = Skip
     $('engineNote').textContent = '';
     await audio.play();
   } catch (err) {
     $('engineNote').textContent = `${err.message}. Using the browser voice for now.`;
+    clog('error', 'voice', `Kokoro voice failed, used the browser voice instead: ${err.message}`);
     speakBrowser(text, done);
   }
 }
@@ -162,27 +270,34 @@ function cooled(key, ms) {
 }
 const giftKey = (s) => String(s || '').trim().toLowerCase();
 function handleEvent(e) {
-  const rule = settings.rules[e.kind];
-  const user = clean(e.user, 24) || 'friend';
-  const blocked = isBlocked(e.user) || isBlocked(e.text);
+  const S = settings[e.platform] || settings.tiktok;
+  const rule = S.rules[e.kind];
+  const label = KINDS[e.platform]?.[e.kind]?.label || e.kind;
+  const nameless = unnamed(e.user);
+  const user = nameless ? 'friend' : clean(e.user, 24);
   if (e.kind === 'gift' && e.platform === 'tiktok') rememberGift(e.giftName);
   // A gift with its own row overrides the general Gifts rule.
-  const gr = e.kind === 'gift' ? settings.giftRules.find((r) => giftKey(r.name) && giftKey(r.name) === giftKey(e.giftName)) : null;
+  const gr = e.kind === 'gift' ? S.giftRules?.find((r) => giftKey(r.name) && giftKey(r.name) === giftKey(e.giftName)) : null;
   const sound = gr ? gr.sound : rule?.sound;
   const speak = gr ? gr.speak : rule?.on;
   const tpl = (gr?.tpl || '').trim() || rule?.tpl || '';
-  const willAct = !blocked && !!(speak || sound);
-  logEvent(e, willAct);
-  if (!willAct) return;
 
+  let why = '';
+  if (isBlocked(e.user) || isBlocked(e.text)) why = 'name or message has a blocked word';
+  else if (!speak && !sound) why = `"${label}" is turned off`;
+  else if (nameless && e.kind !== 'gift' && C.skipDefaultNames) why = 'person has no real name (like user68465466)';
+  else if (e.kind === 'join' && !cooled('join:' + user, 10 * 60 * 1000)) why = 'already welcomed in the last 10 minutes';
+  else if (e.kind === 'like' && !cooled('like:' + user, 60 * 1000)) why = 'liked again within a minute';
+  logEvent(e, !why, why);
+  if (why) return noteSkip(why, e.user || '(no name)');
+
+  if (e.kind === 'gift') clog('info', 'rules', gr ? `Gift "${e.giftName}" matched your "${gr.name}" row` : `Gift "${e.giftName}" has no row of its own, so the general Gifts rule is used`);
   if (e.kind === 'join') {
-    if (!cooled('join:' + user, 10 * 60 * 1000)) return; // don't re-welcome on rejoin
     joinBatch.push(user);
     joinTimer ??= setTimeout(flushJoins, 4000);
     return;
   }
-  if (e.kind === 'like' && !cooled('like:' + user, 60 * 1000)) return;
-  const text = speak ? fill(tpl, { user, gift: clean(e.giftName, 40), count: e.count > 1 ? e.count : '', text: clean(e.text, 120) }).replace(/\s+/g, ' ') : '';
+  const text = speak ? fill(tpl, { user, gift: clean(e.giftName, 40), count: e.count > 1 ? e.count : '', text: clean(e.text, 120) }).replace(/\s+/g, ' ').trim() : '';
   enqueue(text, e.kind === 'gift' ? 1 : 0, sound);
 }
 function flushJoins() {
@@ -192,57 +307,83 @@ function flushJoins() {
   const shown = names.slice(0, 3), rest = names.length - shown.length;
   const who = rest > 0 ? `${shown.join(', ')} and ${rest} other${rest > 1 ? 's' : ''}`
     : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0];
-  const r = settings.rules.join;
+  const r = settings.tiktok.rules.join;
   enqueue(r.on ? fill(r.tpl, { user: who }) : '', 0, r.sound);
 }
 
 // ---------- UI ----------
-function logEvent(e, spoken) {
-  const row = document.createElement('div');
-  if (!spoken) row.className = 'muted';
+function logEvent(e, spoken, why) {
+  const row = el('div', { className: spoken ? '' : 'muted', title: why || '' });
+  const who = e.user || 'someone';
   const detail = e.kind === 'gift' ? `sent ${e.count > 1 ? e.count + ' × ' : ''}${e.giftName}`
-    : e.kind === 'chat' ? `: ${e.text}` : e.kind === 'like' ? `liked × ${e.count || 1}` : e.kind === 'join' ? 'joined' : e.kind === 'share' ? 'shared' : 'followed';
-  const k = document.createElement('span'); k.className = 'k'; k.textContent = e.kind;
-  row.append(k, `${e.user} ${detail}`);
+    : e.kind === 'chat' ? `: ${e.text}` : e.kind === 'like' ? `liked × ${e.count || 1}` : e.kind === 'join' ? 'joined' : e.kind === 'share' ? 'shared' : e.platform === 'youtube' ? 'became a member' : 'followed';
+  row.append(el('span', { className: 'k', textContent: e.kind }), `${who} ${detail}`);
   $('log').prepend(row);
   while ($('log').children.length > 200) $('log').lastChild.remove();
 }
 
+// The whole page follows the platform: its rules, test buttons, sounds and account boxes.
 let platform = 'tiktok';
-function setPlatform(p) {
+function setPlatform(p, save = false) {
   platform = p;
   document.querySelectorAll('#platform button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
+  document.querySelectorAll('[data-for]').forEach((n) => (n.hidden = n.dataset.for !== p));
+  document.querySelectorAll('[data-name]').forEach((n) => (n.textContent = PLATFORM_NAME[p]));
+  renderRules(); renderSims(); renderSounds();
+  if (save) post('/api/config', { platform: p });
 }
-document.querySelectorAll('#platform button').forEach((b) => (b.onclick = () => setPlatform(b.dataset.p)));
+document.querySelectorAll('#platform button').forEach((b) => (b.onclick = () => setPlatform(b.dataset.p, true)));
 
-const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
 $('connect').onclick = () => { enqueue('Voice is on'); post('/api/connect', { platform }); };
 $('disconnect').onclick = () => post('/api/disconnect');
 $('skip').onclick = stopSpeaking;
 $('mute').onclick = () => {
   muted = !muted; $('mute').textContent = muted ? 'Unmute' : 'Mute';
+  clog('info', 'voice', muted ? 'Muted' : 'Unmuted');
   if (muted) { queue = []; stopSpeaking(); pump(); }
 };
+$('saveAll').onclick = async () => { await saveAccounts(); await saveSettings(); };
 
-// rules
-for (const [k, meta] of Object.entries(KINDS)) {
-  const row = document.createElement('div'); row.className = 'rule';
-  const lab = document.createElement('label');
-  const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: settings.rules[k].on });
-  cb.onchange = () => { settings.rules[k].on = cb.checked; persist(); };
-  lab.append(cb, meta.label);
-  const inp = Object.assign(document.createElement('input'), { type: 'text', value: settings.rules[k].tpl });
-  inp.oninput = () => { settings.rules[k].tpl = inp.value; persist(); };
-  row.append(lab, inp); $('rules').append(row);
-
-  const sb = document.createElement('button'); sb.textContent = meta.label.replace(/s$/, '');
-  sb.onclick = () => post('/api/simulate', { kind: k });
-  $('sim').append(sb);
+// rules (what to say), different for each platform
+function renderRules() {
+  $('rules').replaceChildren(...Object.entries(KINDS[platform]).map(([k, meta]) => {
+    const r = settings[platform].rules[k];
+    const cb = el('input', { type: 'checkbox', checked: r.on });
+    cb.onchange = () => { r.on = cb.checked; persist(); };
+    const inp = el('input', { type: 'text', value: r.tpl });
+    inp.oninput = () => { r.tpl = inp.value; persist(); };
+    return el('div', { className: 'rule' }, el('label', {}, cb, meta.label), inp);
+  }));
 }
-$('blocked').value = settings.blocked;
-$('blocked').oninput = () => { settings.blocked = $('blocked').value; persist(); };
+function renderSims() {
+  $('sim').replaceChildren(...Object.entries(KINDS[platform]).map(([k, meta]) =>
+    el('button', { textContent: meta.sim, onclick: () => post('/api/simulate', { kind: k, platform }) })));
+  if (platform === 'tiktok') $('sim').append(el('button', {
+    textContent: 'Gift streak (Rose)', title: 'Acts like a fan tapping Rose a few times, so you can hear how long the thank-you takes',
+    onclick: () => post('/api/simulate', { kind: 'gift-streak', giftName: 'Rose' }) }));
+}
+// blocked words: a visible list you can add to and remove from
+function renderBlocked() {
+  $('blockedList').replaceChildren(...C.blockedWords.map((w, i) => el('span', { className: 'chip' }, w,
+    el('button', { textContent: '×', title: `Remove "${w}"`, onclick: () => { C.blockedWords.splice(i, 1); persist(); renderBlocked(); clog('info', 'rules', `Blocked word removed: "${w}"`); } }))));
+  $('blockedNote').textContent = C.blockedWords.length ? `${C.blockedWords.length} blocked word${C.blockedWords.length > 1 ? 's' : ''}. Saved automatically.` : 'No blocked words yet.';
+}
+function addBlocked() {
+  // several at once is fine: "word1, word2"
+  const words = $('blockedNew').value.split(',').map((w) => w.trim()).filter(Boolean);
+  const fresh = words.filter((w) => !C.blockedWords.some((x) => x.toLowerCase() === w.toLowerCase()));
+  C.blockedWords.push(...fresh);
+  $('blockedNew').value = '';
+  if (fresh.length) { persist(); clog('info', 'rules', `Blocked word added: ${fresh.map((w) => `"${w}"`).join(', ')}`); }
+  renderBlocked();
+}
+$('blockedAdd').onclick = addBlocked;
+$('blockedNew').onkeydown = (ev) => { if (ev.key === 'Enter') addBlocked(); };
+renderBlocked();
+$('skipDefault').checked = C.skipDefaultNames;
+$('skipDefault').onchange = () => { C.skipDefaultNames = $('skipDefault').checked; persist(); };
 
-// voice
+// voice (shared by both platforms)
 let kokoroVoices = [];
 const opt = (value, text, selected) => Object.assign(document.createElement('option'), { value, textContent: text, selected });
 function voiceLabel(v) {
@@ -250,28 +391,28 @@ function voiceLabel(v) {
   return `${name[0].toUpperCase()}${name.slice(1)} (${code[0] === 'a' ? 'American' : 'British'} ${code[1] === 'f' ? 'female' : 'male'})`;
 }
 function loadVoices() {
-  $('engine').value = settings.engine;
-  if (settings.engine === 'kokoro') {
-    $('voice').replaceChildren(...kokoroVoices.map((v) => opt(v, voiceLabel(v), v === settings.kokoroVoice)));
+  $('engine').value = C.engine;
+  if (C.engine === 'kokoro') {
+    $('voice').replaceChildren(...kokoroVoices.map((v) => opt(v, voiceLabel(v), v === C.kokoroVoice)));
     $('engineNote').textContent = 'The first line takes a while: the voice model (about 90 MB) downloads once.';
   } else {
-    $('voice').replaceChildren(...speechSynthesis.getVoices().map((v) => opt(v.name, `${v.name} (${v.lang})`, v.name === settings.voice)));
+    $('voice').replaceChildren(...speechSynthesis.getVoices().map((v) => opt(v.name, `${v.name} (${v.lang})`, v.name === C.voice)));
     $('engineNote').textContent = '';
   }
 }
 loadVoices(); speechSynthesis.onvoiceschanged = loadVoices;
 fetch('/api/kokoro/voices').then((r) => r.json()).then((v) => { kokoroVoices = v; loadVoices(); });
-$('engine').onchange = () => { settings.engine = $('engine').value; persist(); loadVoices(); };
-$('voice').onchange = () => { settings[settings.engine === 'kokoro' ? 'kokoroVoice' : 'voice'] = $('voice').value; persist(); };
+$('engine').onchange = () => { C.engine = $('engine').value; persist(); loadVoices(); };
+$('voice').onchange = () => { C[C.engine === 'kokoro' ? 'kokoroVoice' : 'voice'] = $('voice').value; persist(); };
 for (const [id, key, out] of [['rate', 'rate', 'rateV'], ['vol', 'vol', 'volV']]) {
-  $(id).value = settings[key]; $(out).textContent = settings[key];
-  $(id).oninput = () => { settings[key] = Number($(id).value); $(out).textContent = settings[key]; persist(); };
+  $(id).value = C[key]; $(out).textContent = C[key];
+  $(id).oninput = () => { C[key] = Number($(id).value); $(out).textContent = C[key]; persist(); };
 }
 
-// accounts
+// accounts (saved by themselves when you click out of a box)
 const FIELDS = ['tiktokUsername', 'youtubeHandle', 'youtubeApiKey', 'eulerApiKey', 'youtubePollSeconds'];
 function showConfig(c) {
-  setPlatform(c.platform);
+  if (c.platform !== platform) setPlatform(c.platform);
   $('tiktokUsername').value = c.tiktokUsername; $('youtubeHandle').value = c.youtubeHandle;
   $('youtubePollSeconds').value = c.youtubePollSeconds;
   $('youtubeApiKey').value = ''; $('eulerApiKey').value = '';
@@ -292,31 +433,34 @@ function showPollHint() {
   $('pollHint').textContent = `About ${hours} hours of live per day on the free quota. Lower = faster voice, fewer hours.`;
 }
 $('youtubePollSeconds').oninput = showPollHint;
-fetch('/api/config').then((r) => r.json()).then(showConfig);
-$('save').onclick = async () => {
-  showConfig(await post('/api/config', Object.fromEntries(FIELDS.map((f) => [f, $(f).value]))));
-  $('saved').textContent = 'Saved'; setTimeout(() => ($('saved').textContent = ''), 2000);
-};
+async function saveAccounts() {
+  try {
+    showConfig(await post('/api/config', Object.fromEntries(FIELDS.map((f) => [f, $(f).value]))));
+    setSaveState(`✓ Saved ${timeNow()}`);
+  } catch (err) {
+    setSaveState(`Not saved: ${err.message}`, true);
+    clog('error', 'app', `Could not save accounts: ${err.message}`);
+  }
+}
+FIELDS.forEach((f) => $(f).addEventListener('change', saveAccounts));
 
 // ---------- sound effects UI ----------
-const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const COMMON_GIFTS = ['Rose', 'TikTok', 'Finger Heart', 'Heart Me', 'GG', 'Ice Cream Cone', 'Doughnut', 'Hand Hearts', 'Perfume',
   'Corgi', 'Money Gun', 'Swan', 'Train', 'Lion', 'Universe', 'Galaxy', 'Rosa', 'Drama Queen', 'Sports Car', 'Interstellar'];
 let library = [];   // your files in the sounds folder
 let catalog = [];   // full TikTok gift list, cached by the server after a TikTok connect
-let seenGifts = JSON.parse(localStorage.getItem('livevoice-gifts') || '[]');
 
 function refreshGiftNames() {
-  const names = new Set([...COMMON_GIFTS, ...catalog.map((g) => g.name), ...seenGifts]);
+  const names = new Set([...COMMON_GIFTS, ...catalog.map((g) => g.name), ...settings.tiktok.seenGifts]);
   $('giftNames').replaceChildren(...[...names].sort((a, b) => a.localeCompare(b)).map((n) => el('option', { value: n })));
   $('giftNote').textContent = catalog.length ? `${catalog.length} TikTok gifts loaded. Click the Gift name box to pick one.`
-    : 'Connect to a TikTok live once and the full TikTok gift list appears here. You can also type any gift name.';
+    : 'Gifts people send you appear in the Gift name box as you receive them. You can also type any gift name.';
 }
 function rememberGift(name) {
-  if (!name || seenGifts.includes(name)) return;
-  seenGifts.push(name);
-  localStorage.setItem('livevoice-gifts', JSON.stringify(seenGifts.slice(-300)));
-  refreshGiftNames();
+  const seen = settings.tiktok.seenGifts;
+  if (!name || seen.includes(name)) return;
+  seen.push(name); if (seen.length > 300) seen.shift();
+  persist(); refreshGiftNames();
 }
 function soundSelect(value, onchange) {
   const group = (label, items) => el('optgroup', { label }, ...items);
@@ -339,8 +483,8 @@ function giftRow(r, i) {
     soundSelect(r.sound, (v) => { r.sound = v; persist(); }),
     el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(r.sound, undefined, false) }),
     el('label', { className: 'chk' }, speak, 'Say it aloud'), tpl,
-    el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', giftName: r.name || 'Rose' }) }),
-    el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings.giftRules.splice(i, 1); persist(); renderSounds(); } }));
+    el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', platform: 'tiktok', giftName: r.name || 'Rose' }) }),
+    el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings.tiktok.giftRules.splice(i, 1); persist(); renderSounds(); } }));
 }
 function renderSounds() {
   $('soundLib').replaceChildren(...library.map((f) => el('div', { className: 'item' },
@@ -351,11 +495,12 @@ function renderSounds() {
       await fetch('/api/sounds/' + encodeURIComponent(f), { method: 'DELETE' });
       loadLibrary();
     } }))));
-  $('kindSounds').replaceChildren(...Object.entries(KINDS).map(([k, meta]) => el('div', { className: 'krow' },
+  const rules = settings[platform].rules;
+  $('kindSounds').replaceChildren(...Object.entries(KINDS[platform]).map(([k, meta]) => el('div', { className: 'krow' },
     el('span', { textContent: meta.label }),
-    soundSelect(settings.rules[k].sound, (v) => { settings.rules[k].sound = v; persist(); }),
-    el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(settings.rules[k].sound, undefined, false) }))));
-  $('giftRules').replaceChildren(...settings.giftRules.map(giftRow));
+    soundSelect(rules[k].sound, (v) => { rules[k].sound = v; persist(); }),
+    el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(rules[k].sound, undefined, false) }))));
+  $('giftRules').replaceChildren(...settings.tiktok.giftRules.map(giftRow));
 }
 const loadLibrary = () => fetch('/api/sounds').then((r) => r.json()).then((l) => { library = l; renderSounds(); });
 $('addSound').onclick = () => $('soundFiles').click();
@@ -367,16 +512,17 @@ $('soundFiles').onchange = async () => {
   }
   $('soundFiles').value = '';
   $('soundNote').textContent = problems.length ? problems.join(' ') : `Added ${files.length} file${files.length > 1 ? 's' : ''}.`;
+  if (problems.length) clog('error', 'sound', problems.join(' '));
   loadLibrary();
 };
 $('addGift').onclick = () => {
-  settings.giftRules.push({ name: '', sound: 'builtin:sparkle', speak: true, tpl: '' });
+  settings.tiktok.giftRules.push({ name: '', sound: 'builtin:sparkle', speak: true, tpl: '' });
   persist(); renderSounds();
   $('giftRules').lastChild.querySelector('input').focus();
 };
-$('sfxVol').value = settings.sfxVol; $('sfxV').textContent = settings.sfxVol;
-$('sfxVol').oninput = () => { settings.sfxVol = Number($('sfxVol').value); $('sfxV').textContent = settings.sfxVol; persist(); };
-renderSounds(); refreshGiftNames(); loadLibrary();
+$('sfxVol').value = C.sfxVol; $('sfxV').textContent = C.sfxVol;
+$('sfxVol').oninput = () => { C.sfxVol = Number($('sfxVol').value); $('sfxV').textContent = C.sfxVol; persist(); };
+refreshGiftNames(); loadLibrary();
 fetch('/api/gifts').then((r) => r.json()).then((g) => { catalog = g; refreshGiftNames(); });
 
 // ---------- links to get the API keys, shown right in the status box when a key is the problem ----------
@@ -414,7 +560,12 @@ function renderLive() {
 }
 setInterval(renderLive, 1000);
 
-// live feed from the server
+// ---------- start: show the saved platform, then listen to the server ----------
+const config = await fetch('/api/config').then((r) => r.json());
+setPlatform(config.platform);
+showConfig(config);
+fetch('/api/log').then((r) => r.json()).then((l) => l.forEach(addLog));
+
 const es = new EventSource('/events');
 es.onmessage = (m) => {
   const d = JSON.parse(m.data);
@@ -428,5 +579,7 @@ es.onmessage = (m) => {
   }
   else if (d.type === 'pulse') { live.pulse = d; renderLive(); }
   else if (d.type === 'gifts') { catalog = d.gifts; refreshGiftNames(); }
+  else if (d.type === 'log') addLog(d.entry);
+  else if (d.type === 'logcleared') { $('syslog').replaceChildren(); logEntries.length = 0; }
   else if (d.type === 'event') { live.events++; live.lastEventAt = Date.now(); handleEvent(d); renderLive(); }
 };

@@ -4,8 +4,12 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-live-connector');
+const { EventFlow } = require('./lib/flow');
 
-const CONFIG_PATH = path.join(__dirname, 'config.json');
+// Your settings, keys, log and sounds live next to this file. Tests point this somewhere else so they never touch yours.
+const DATA_DIR = process.env.LIVEVOICE_DATA_DIR || __dirname;
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const DEFAULTS = {
   platform: 'tiktok',
   tiktokUsername: '',
@@ -43,7 +47,7 @@ function setStatus(state, platform, message) {
 }
 
 // ---- Log: everything that worked or failed, kept in memory (last 1000) and in livevoice.log ----
-const LOG_PATH = path.join(__dirname, 'livevoice.log');
+const LOG_PATH = path.join(DATA_DIR, 'livevoice.log');
 const LOG_LEVELS = ['ok', 'info', 'skip', 'warn', 'error'];
 try { if (fs.statSync(LOG_PATH).size > 2_000_000) fs.truncateSync(LOG_PATH); } catch {}
 const logs = [];
@@ -57,9 +61,15 @@ function log(level, src, msg) {
 }
 
 // ---- Settings (what to say, sounds, voice, per platform): saved on disk, not only in the browser ----
-const SETTINGS_PATH = path.join(__dirname, 'settings.json');
+const SETTINGS_PATH = path.join(DATA_DIR, 'settings.json');
 function loadSettings() {
   try { return JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8')); } catch { return null; }
+}
+// The waiting times for shares and gifts (Messages > Shares and gift rushes). Read from settings.json, at most once a second.
+let burstCache = { at: 0, value: {} };
+function burstSettings() {
+  if (Date.now() - burstCache.at > 1000) burstCache = { at: Date.now(), value: loadSettings()?.tiktok?.bursts || {} };
+  return burstCache.value;
 }
 function saveSettings(s) {
   const tmp = SETTINGS_PATH + '.tmp';
@@ -67,7 +77,7 @@ function saveSettings(s) {
   fs.renameSync(tmp, SETTINGS_PATH); // never leave a half-written file
 }
 // ---- TikTok gift catalog: only available while a live is running, so it is cached on disk ----
-const GIFT_CACHE_PATH = path.join(__dirname, 'gifts-cache.json');
+const GIFT_CACHE_PATH = path.join(DATA_DIR, 'gifts-cache.json');
 function loadGiftCatalog() {
   try { return JSON.parse(fs.readFileSync(GIFT_CACHE_PATH, 'utf8')); } catch { return []; }
 }
@@ -84,49 +94,13 @@ function emit(platform, kind, user, extra = {}) {
   push('event', { platform, kind, user: user || '', ...extra });
 }
 
-// TikTok sends a streakable gift (like Rose) many times while a fan taps, then one final event with
-// repeatEnd when the streak finishes. We speak once, on that final event. If TikTok never sends it,
-// a timer speaks the last count anyway so a gift is never lost.
-const STREAK_FALLBACK_MS = 6000;
-const streaks = new Map(); // key -> { timer, firstAt, last, announced }
-function clearStreaks() { for (const s of streaks.values()) clearTimeout(s.timer); streaks.clear(); }
-function onTikTokGift(d, nameOf) {
-  // The installed TikTok library sends the gift as d.gift (name, diamondCount, type). Older versions used d.giftDetails.
-  const g = d.gift || d.giftDetails || {};
-  const giftName = g.name || g.giftName || d.extendedGiftInfo?.name || 'a gift';
-  if (giftName === 'a gift') log('warn', 'tiktok', `A gift arrived without a name. Fields received: ${Object.keys(d).join(', ')}`);
-  const who = nameOf(d) || 'someone';
-  const streakable = (g.type ?? g.giftType) === 1 || g.combo === true;
-  const key = `${d.user?.userId || who}:${d.giftId ?? giftName}`;
-  const data = { giftName, count: d.repeatCount || d.comboCount || d.groupCount || 1, diamonds: g.diamondCount || 0 };
-  const announce = (why) => {
-    const total = data.diamonds * data.count; // value in diamonds: price of one gift x how many were sent
-    log('ok', 'tiktok', `Gift: ${who} sent ${data.count} × ${giftName}, worth ${total} diamond${total === 1 ? '' : 's'} (${why})`);
-    emit('tiktok', 'gift', nameOf(d), { ...data, total });
-  };
-  let s = streaks.get(key);
-  if (!streakable) return announce('single gift');
-  if (!d.repeatEnd) {
-    if (s?.announced) { clearTimeout(s.timer); s = null; } // a new streak after an old one
-    if (!s) {
-      log('info', 'tiktok', `Gift streak started: ${who} sent ${giftName}. Waiting for the streak to end before speaking.`);
-      s = { firstAt: Date.now(), announced: false };
-      streaks.set(key, s);
-    } else clearTimeout(s.timer);
-    s.last = data;
-    s.timer = setTimeout(() => {
-      Object.assign(data, s.last);
-      announce(`TikTok sent no end-of-streak signal, spoke after ${STREAK_FALLBACK_MS / 1000}s of quiet`);
-      s.announced = true;
-      s.timer = setTimeout(() => streaks.delete(key), 60000); // remember it so a late end event is not spoken twice
-    }, STREAK_FALLBACK_MS);
-    return;
-  }
-  // repeatEnd: the streak is over
-  if (s?.announced) { clearTimeout(s.timer); streaks.delete(key); return log('info', 'tiktok', `Late end-of-streak for ${giftName} from ${who} ignored (already spoken)`); }
-  if (s) { clearTimeout(s.timer); streaks.delete(key); announce(`streak ended, ${Math.round((Date.now() - s.firstAt) / 100) / 10}s after the first tap`); }
-  else announce('streak ended');
-}
+// The waiting-and-grouping rules (tapped-gift streaks, power shares, gift rushes, gift-before-comment order)
+// live in lib/flow.js, where they are tested. It calls emit() when something is ready to be spoken.
+const flow = new EventFlow({
+  emit: (kind, user, extra) => emit('tiktok', kind, user, extra),
+  log,
+  opts: () => ({ ...burstSettings(), host: config.tiktokUsername }),
+});
 
 // ---- TikTok (unofficial: reverse-engineered connection via tiktok-live-connector) ----
 let tiktok = null;
@@ -145,15 +119,15 @@ async function connectTikTok() {
 
   conn.on(WebcastEvent.MEMBER, (d) => emit('tiktok', 'join', name(d)));
   conn.on(WebcastEvent.FOLLOW, (d) => emit('tiktok', 'follow', name(d)));
-  conn.on(WebcastEvent.SHARE, (d) => emit('tiktok', 'share', name(d)));
+  conn.on(WebcastEvent.SHARE, (d) => flow.share(d, name)); // grouped: a power share is one event, not sixty
   conn.on(WebcastEvent.LIKE, (d) => emit('tiktok', 'like', name(d), { count: d.count ?? d.likeCount }));
   let emptyChatWarned = 0;
   conn.on(WebcastEvent.CHAT, (d) => {
     const text = d.content ?? d.comment ?? '';  // v3 calls it content, older versions called it comment
     if (!text && emptyChatWarned++ < 3) log('warn', 'tiktok', `A chat message arrived with no text. Fields received: ${Object.keys(d).join(', ')}`);
-    emit('tiktok', 'chat', name(d), { text });
+    flow.chat(d, name, text); // waits behind the same person's gift, so the gift is thanked first
   });
-  conn.on(WebcastEvent.GIFT, (d) => onTikTokGift(d, name));
+  conn.on(WebcastEvent.GIFT, (d) => flow.gift(d, name));
   conn.on(WebcastEvent.STREAM_END, () => setStatus('idle', 'tiktok', 'The live has ended'));
   conn.on(ControlEvent.DISCONNECTED, () => {
     if (tiktok === conn) setStatus('idle', 'tiktok', 'Disconnected');
@@ -166,6 +140,9 @@ async function connectTikTok() {
   try {
     const state = await conn.connect();
     setStatus('connected', 'tiktok', `Connected to @${username} (room ${state.roomId})`);
+    // Tell the flow who the host is by number too, so a gift to the host is never counted as a second person (shape not guaranteed, so try each name)
+    const owner = state.roomInfo?.owner || {};
+    flow.learnHost([owner.id_str, owner.user_id, owner.id, owner.userId, state.roomInfo?.owner_user_id_str, state.roomInfo?.owner_user_id, state.roomInfo?.ownerUserId]);
     saveGiftCatalog(conn.availableGifts);
   } catch (err) {
     tiktok = null;
@@ -274,9 +251,9 @@ function handleYouTubeMessage(m) {
 }
 
 async function disconnectAll() {
-  clearStreaks();
   if (tiktok) { const c = tiktok; tiktok = null; try { await c.disconnect(); } catch {} }
   if (youtube) { youtube.stop = true; youtube = null; }
+  flow.clear(); // after the disconnect, so an event that arrives while closing cannot leave something waiting
 }
 
 // ---- HTTP ----
@@ -303,12 +280,12 @@ app.post('/api/config', (req, res) => {
   res.json(publicConfig());
 });
 // The page checks this number. Raise it (here and in app.js) whenever the page starts needing newer server code.
-const SERVER_VERSION = 6;
+const SERVER_VERSION = 7;
 app.get('/api/version', (req, res) => res.json({ version: SERVER_VERSION }));
 app.get('/api/settings', (req, res) => res.json(loadSettings()));
 app.put('/api/settings', (req, res) => {
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Settings must be an object.' });
-  try { saveSettings(req.body); res.json({ ok: true, at: Date.now() }); }
+  try { saveSettings(req.body); burstCache.at = 0; res.json({ ok: true, at: Date.now() }); }
   catch (err) { log('error', 'app', `Could not save settings.json: ${err.message}`); res.status(500).json({ error: err.message }); }
 });
 app.get('/api/log', (req, res) => res.json(logs));
@@ -328,7 +305,7 @@ app.post('/api/disconnect', async (req, res) => {
   res.json({ ok: true });
 });
 // ---- Sound effects: your own audio files, kept in the sounds/ folder ----
-const SOUND_DIR = path.join(__dirname, 'sounds');
+const SOUND_DIR = path.join(DATA_DIR, 'sounds');
 fs.mkdirSync(SOUND_DIR, { recursive: true });
 const SOUND_FILE = /^[^.].*\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i;
 const safeSoundName = (n) => path.basename(String(n || '')).replace(/[^\w.\- ()]/g, '_');
@@ -383,15 +360,37 @@ app.post('/api/tts', (req, res) => {
 // Fake events so you can test voices without being live.
 app.post('/api/simulate', (req, res) => {
   const names = ['Ada', 'Tunde 🔥', 'Maria_92', 'xX_Sam_Xx', 'Chidi', 'Lena', 'user68465466'];
-  const user = names[Math.floor(Math.random() * names.length)];
+  const user = req.body.user ? String(req.body.user).slice(0, 60) : names[Math.floor(Math.random() * names.length)];
   const kind = req.body.kind;
   const platform = req.body.platform === 'youtube' ? 'youtube' : 'tiktok';
+  // These go through the same waiting rules as a real live (lib/flow.js), so you hear the real delays.
+  const simName = String(req.body.user || '').slice(0, 60) || 'Ada'; // body.user lets a test send a fancy-font name
+  const simUser = { nickname: simName, userId: 'sim-' + simName, uniqueId: simName.toLowerCase() };
+  const nameOf = (d) => d.user.nickname;
+  if (platform === 'tiktok' && kind === 'gift-chat') {
+    // A fan sends a gift and, a moment later, a comment. The gift must be thanked first, then the comment read.
+    flow.gift({ user: simUser, giftId: '5655', gift: { name: 'Rose', type: 0, diamondCount: 1 }, repeatCount: 3, repeatEnd: 0 }, nameOf);
+    setTimeout(() => flow.chat({ user: simUser }, nameOf, String(req.body.text || 'Love what you are doing, coach!').slice(0, 200)), 400);
+    return res.json({ ok: true });
+  }
   if (kind === 'gift-streak') {
     // Acts like a real fan tapping Rose three times. noEnd: TikTok never sends the end signal.
-    const gift = (n, end) => ({ user: { nickname: 'Ada', userId: 'sim' }, giftId: '5655', gift: { name: String(req.body.giftName || 'Rose'), type: 1, diamondCount: 1 }, repeatCount: n, repeatEnd: end ? 1 : 0 });
-    const nameOf = (d) => d.user.nickname;
-    [1, 2, 3].forEach((n, i) => setTimeout(() => onTikTokGift(gift(n, false), nameOf), i * 600));
-    if (!req.body.noEnd) setTimeout(() => onTikTokGift(gift(3, true), nameOf), 1200 + 3000);
+    const gift = (n, end) => ({ user: simUser, giftId: '5655', gift: { name: String(req.body.giftName || 'Rose'), type: 1, diamondCount: 1 }, repeatCount: n, repeatEnd: end ? 1 : 0 });
+    [1, 2, 3].forEach((n, i) => setTimeout(() => flow.gift(gift(n, false), nameOf), i * 600));
+    if (!req.body.noEnd) setTimeout(() => flow.gift(gift(3, true), nameOf), 1200 + 3000);
+    return res.json({ ok: true });
+  }
+  if (platform === 'tiktok' && (kind === 'share' || kind === 'powershare')) {
+    // A power share: the fan holds the host's face and taps Send on a long list of followers.
+    const n = kind === 'powershare' ? Math.min(200, Math.max(1, Number(req.body.count) || 14)) : 1;
+    for (let i = 0; i < n; i++) setTimeout(() => flow.share({ user: simUser }, nameOf), i * 120);
+    return res.json({ ok: true });
+  }
+  if (platform === 'tiktok' && kind === 'rush') {
+    // One fan sends a 1-diamond gift to the host and to several guests in the boxes, a quarter of a second apart.
+    const guests = ['Maria', 'Chidi', 'Lena', 'Tunde', 'Sam', 'Zoe', 'Kemi', 'Leo', 'Ife'].slice(0, Math.min(9, Math.max(1, Number(req.body.recipients) || 4) - 1));
+    const to = [null, ...guests.map((g) => ({ nickname: g, userId: 'sim-' + g.toLowerCase(), uniqueId: g.toLowerCase() }))];
+    to.forEach((t, i) => setTimeout(() => flow.gift({ user: simUser, giftId: '5655', gift: { name: 'Rose', type: 0, diamondCount: 1 }, repeatCount: 1, repeatEnd: 0, ...(t ? { toUser: t } : {}) }, nameOf), i * 250));
     return res.json({ ok: true });
   }
   const total = Number(req.body.total) || 0; // the Test button on a big-gift tier asks for a gift worth exactly this much

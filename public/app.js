@@ -1,5 +1,7 @@
+import { foldFancy, clean, speakableName } from './names.mjs';
+
 const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+const el =(tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
 
 // Everything that happens is written to the Log card (and to livevoice.log on disk) through the server.
@@ -12,9 +14,12 @@ const KINDS = {
   tiktok: {
     join:   { label: 'Joins',   sim: 'Join',   on: true,  tpl: 'Welcome {user}' },
     gift:   { label: 'Gifts',   sim: 'Gift',   on: true,  tpl: 'Thank you {user} for {count} {gift}' },
+    // One person sending gifts to the host and several guests at once: one thank-you, not one per gift.
+    rush:   { label: 'Gift rush', sim: 'Gift rush', on: true, tpl: '{user} is elevating the house. Thank you so much!' },
     follow: { label: 'Follows', sim: 'Follow', on: true,  tpl: 'Thanks for the follow, {user}' },
     share:  { label: 'Shares',  sim: 'Share',  on: true,  tpl: '{user} shared the live. Thank you' },
-    like:   { label: 'Likes',   sim: 'Like',   on: false, tpl: 'Thanks for the likes, {user}' },
+    powershare: { label: 'Power shares', sim: 'Power share', on: true, tpl: 'Thank you {user} for power sharing the live!' },
+    like:  { label: 'Likes',   sim: 'Like',   on: false, tpl: 'Thanks for the likes, {user}' },
     chat:   { label: 'Chat',    sim: 'Chat',   on: false, tpl: '{user} says {text}' },
   },
   youtube: {
@@ -26,6 +31,7 @@ const KINDS = {
 };
 
 // ---------- settings: saved on the server (settings.json), not only in this browser ----------
+const BURST_DEFAULTS = { shareWaitSec: 5, powerShareAt: 10, giftGatherSec: 3, rushRecipients: 3 };
 function buildSettings(stored) {
   const st = stored || {}, c = st.common || {};
   const settings = {
@@ -44,6 +50,8 @@ function buildSettings(stored) {
     settings[p] = { hidden: Array.isArray(sp.hidden) ? sp.hidden : p === 'tiktok' ? ['like'] : [], rules: Object.fromEntries(Object.entries(KINDS[p]).map(([k, v]) => [k, { on: v.on, tpl: v.tpl, sound: '', ...(sp.rules?.[k] || {}) }])) };
   }
   for (const p of Object.keys(KINDS)) settings[p].tiers = Array.isArray(st[p]?.tiers) ? st[p].tiers : []; // big-gift tiers: { min, sound, speak, tpl }
+  // Waiting times for shares and gifts. The server reads these from settings.json (see lib/flow.js for what each does).
+  settings.tiktok.bursts = { ...BURST_DEFAULTS, ...Object.fromEntries(Object.entries(st.tiktok?.bursts || {}).filter(([k, v]) => k in BURST_DEFAULTS && Number.isFinite(Number(v)))) };
   settings.tiktok.giftRules = Array.isArray(st.tiktok?.giftRules) ? st.tiktok.giftRules : [];
   settings.tiktok.seenGifts = Array.isArray(st.tiktok?.seenGifts) ? st.tiktok.seenGifts : [];
   return settings;
@@ -135,22 +143,13 @@ setInterval(() => {
 }, 15000);
 
 // ---------- cleaning text before it is spoken ----------
-function clean(s, max) {
-  return String(s || '')
-    .replace(/https?:\/\/\S+/g, '')
-    .replace(/[^\p{L}\p{N}\p{Sc}\s'.,!?-]/gu, ' ') // drop emoji and symbols, keep currency signs
-    .replace(/[_]+/g, ' ')
-    .replace(/(.)\1{3,}/g, '$1$1')           // "heyyyyyy" -> "heyy"
-    .replace(/\s+/g, ' ').trim().slice(0, max);
-}
+// clean() and speakableName() live in names.mjs: they also turn fancy-font letters back into plain ones.
 function isBlocked(s) {
-  const text = String(s || '').toLowerCase();
-  return C.blockedWords.some((w) => text.includes(w.toLowerCase()));
+  const raw = String(s || '').toLowerCase();
+  const plain = foldFancy(raw).toLowerCase(); // a blocked word written in a fancy font is still blocked
+  return C.blockedWords.some((w) => { const b = w.toLowerCase(); return raw.includes(b) || plain.includes(b); });
 }
-// TikTok gives accounts with no chosen name a name like "user68465466". Nobody wants that read aloud.
-const DEFAULT_NAME = /^user[\s_-]?\d{4,}$/i;
-const unnamed = (raw) => { const t = String(raw || '').trim(); return !t || DEFAULT_NAME.test(t) || !clean(t, 24); };
-const fill = (tpl, v) => tpl.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+const fill =(tpl, v) => tpl.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
 
 // ---------- speech queue ----------
 const MAX_QUEUE = 12;
@@ -161,7 +160,7 @@ let skipRequested = false;
 const soundLabel = (id) => (id.startsWith('builtin:') ? (BUILTIN[id]?.label || id) : id);
 // Reading order when several things wait to be spoken: lower number is read first.
 // Nothing is interrupted, the order only decides who goes next. Same rank = first come, first read.
-const RANK = { system: 0, gift: 0, mention: 1, chat: 2, follow: 3, subscribe: 3, share: 4, like: 5, join: 6 };
+const RANK = { system: 0, gift: 0, rush: 0, mention: 1, chat: 2, follow: 3, subscribe: 3, share: 4, powershare: 4, like: 5, join: 6 };
 const STALE_MS = 2 * 60 * 1000; // a comment, follow or join that waited this long behind gifts is not worth reading any more
 function enqueue(text, rank = RANK.chat, sound = '') {
   if (!text && !sound) return;
@@ -300,12 +299,15 @@ function handleEvent(e) {
   const S = settings[e.platform] || settings.tiktok;
   const rule = S.rules[e.kind];
   const label = KINDS[e.platform]?.[e.kind]?.label || e.kind;
-  const nameless = unnamed(e.user);
-  const user = nameless ? 'friend' : clean(e.user, 24);
+  const sn = speakableName(e.user); // fancy fonts become plain letters; names the voice cannot say are not spoken
+  const nameless = !sn.ok;
+  const user = nameless ? 'friend' : sn.name;
+  if (sn.ok && sn.changed) noteFancyName(e.user, sn.name);
+  const giftLike = e.kind === 'gift' || e.kind === 'rush'; // thanked even when the name cannot be said ("friend")
   if (e.kind === 'gift' && e.platform === 'tiktok') rememberGift(e.giftName);
   // A gift worth enough reaches a big-gift tier (the highest one reached wins); otherwise a gift with its own row, otherwise the general Gifts rule.
   const total = Number(e.total) || 0;
-  const tier = e.kind === 'gift' ? [...(S.tiers || [])].filter((t) => Number(t.min) > 0 && total >= Number(t.min)).sort((a, b) => b.min - a.min)[0] : null;
+  const tier = giftLike ? [...(S.tiers || [])].filter((t) => Number(t.min) > 0 && total >= Number(t.min)).sort((a, b) => b.min - a.min)[0] : null;
   const gr = e.kind === 'gift' && !tier ? S.giftRules?.find((r) => giftKey(r.name) && giftKey(r.name) === giftKey(e.giftName)) : null;
   const pick = tier || gr;
   const sound = pick ? pick.sound : rule?.sound;
@@ -315,7 +317,7 @@ function handleEvent(e) {
   let why = '';
   if (isBlocked(e.user) || isBlocked(e.text)) why = 'name or message has a blocked word';
   else if (!speak && !sound) why = `"${label}" is turned off`;
-  else if (nameless && e.kind !== 'gift' && e.kind !== 'subscribe' && C.skipDefaultNames) why = 'person has no real name (like user68465466)';
+  else if (nameless && !giftLike && e.kind !== 'subscribe' && C.skipDefaultNames) why = sn.reason === 'unreadable' ? 'name is in letters the voice cannot say and could not be converted' : sn.reason === 'short' ? 'name is a single letter' : 'person has no real name (like user68465466)';
   else if (e.kind === 'chat' && !clean(e.text, 120)) why = 'message has no readable text (emoji only, or empty)';
   else if (e.kind === 'chat' && C.skipRepeatedChat && !cooled(`chat:${user}|${sameText(e.text)}`, 10 * 60 * 1000)) why = 'same message repeated by this person within 10 minutes';
   else if (e.kind === 'join' && !cooled('join:' + user, 10 * 60 * 1000)) why = 'already welcomed in the last 10 minutes';
@@ -324,17 +326,26 @@ function handleEvent(e) {
   else logEvent(e, !why, why);
   if (why) return S.hidden.includes(e.kind) ? undefined : noteSkip(why, e.user || '(no name)');
 
+  if (e.kind === 'rush' && tier) clog('info', 'rules', `Gift rush is worth ${total} diamonds in all, which reached your "at least ${tier.min}" tier, so that tier's message and sound are used`);
   if (e.kind === 'gift') clog('info', 'rules', tier ? `Gift "${e.giftName}" is worth ${total}, which reached your "at least ${tier.min}" tier` : gr ? `Gift "${e.giftName}" (worth ${total}) matched your "${gr.name}" row` : `Gift "${e.giftName}" (worth ${total}) has no tier or row of its own, so the general Gifts rule is used`);
   if (e.kind === 'join') {
     joinBatch.push(user);
     joinTimer ??= setTimeout(flushJoins, 4000);
     return;
   }
-  const text = speak ? fill(tpl, { user, gift: clean(e.giftName, 40), count: e.count > 1 ? e.count : '', total: total || '', text: clean(e.text, 120) }).replace(/\s+/g, ' ').trim() : '';
+  const text = speak ? fill(tpl, { user, gift: clean(e.giftName, 40), count: e.count > 1 ? e.count : '', total: total || '', text: clean(e.text, 120), recipients: e.recipients || '', shares: e.shares > 1 ? e.shares : '' }).replace(/\s+/g, ' ').trim() : '';
   // A comment that @mentions you jumps ahead of other comments
   const rank = e.kind === 'chat' && mentionsMe(e.platform, e.text) ? RANK.mention : (RANK[e.kind] ?? RANK.chat);
   if (rank === RANK.mention) clog('info', 'rules', `Comment from ${user} mentions you, so it is read before other comments`);
   enqueue(text, rank, sound);
+}
+// Say once in the Log when a fancy-font name is being read as plain letters, so it is clear what happened.
+const fancySeen = new Set();
+function noteFancyName(raw, plain) {
+  if (fancySeen.has(raw)) return;
+  if (fancySeen.size > 500) fancySeen.clear();
+  fancySeen.add(raw);
+  clog('info', 'rules', `Fancy-font name "${raw}" is read as "${plain}"`);
 }
 function flushJoins() {
   joinTimer = null;
@@ -351,9 +362,13 @@ function flushJoins() {
 function logEvent(e, spoken, why) {
   const row = el('div', { className: spoken ? '' : 'muted', title: why || '' });
   const who = e.user || 'someone';
-  const detail = e.kind === 'gift' ? `sent ${e.count > 1 ? e.count + ' × ' : ''}${e.giftName}`
-    : e.kind === 'chat' ? `: ${e.text}` : e.kind === 'like' ? `liked × ${e.count || 1}` : e.kind === 'join' ? 'joined' : e.kind === 'share' ? 'shared' : e.kind === 'subscribe' ? 'subscribed' : e.platform === 'youtube' ? 'became a member' : 'followed';
-  row.append(el('span', { className: 'k k-' + e.kind, textContent: e.kind }), `${who} ${detail}`);
+  const detail = e.kind === 'gift' ? `sent ${e.count > 1 ? e.count + ' × ' : ''}${e.giftName}${e.to ? ' to ' + e.to : ''}`
+    : e.kind === 'rush' ? `sent ${e.count} gift${e.count === 1 ? '' : 's'} (${e.total || 0} diamonds) to ${e.recipients} different people`
+    : e.kind === 'powershare' ? `power shared × ${e.shares}`
+    : e.kind === 'share' ? (e.shares > 1 ? `shared × ${e.shares}` : 'shared')
+    : e.kind === 'chat' ? `: ${e.text}` : e.kind === 'like' ? `liked × ${e.count || 1}` : e.kind === 'join' ? 'joined' : e.kind === 'subscribe' ? 'subscribed' : e.platform === 'youtube' ? 'became a member' : 'followed';
+  const tag = { powershare: 'power share', rush: 'gift rush' }[e.kind] || e.kind;
+  row.append(el('span', { className: 'k k-' + e.kind, textContent: tag }), `${who} ${detail}`);
   $('log').prepend(row);
   while ($('log').children.length > 200) $('log').lastChild.remove();
 }
@@ -398,7 +413,9 @@ function renderSims() {
     el('button', { textContent: meta.sim, onclick: () => post('/api/simulate', { kind: k, platform }) })));
   if (platform === 'tiktok') $('sim').append(el('button', {
     textContent: 'Gift streak (Rose)', title: 'Acts like a fan tapping Rose a few times, so you can hear how long the thank-you takes',
-    onclick: () => post('/api/simulate', { kind: 'gift-streak', giftName: 'Rose' }) }));
+    onclick: () => post('/api/simulate', { kind: 'gift-streak', giftName: 'Rose' }) }), el('button', {
+    textContent: 'Gift, then comment', title: 'A fan sends a gift and a moment later a comment. You should hear the gift thanked first, then the comment',
+    onclick: () => post('/api/simulate', { kind: 'gift-chat' }) }));
 }
 // blocked words: a visible list you can add to and remove from
 function renderBlocked() {
@@ -452,6 +469,17 @@ $('skipDefault').checked = C.skipDefaultNames;
 $('skipDefault').onchange = () => { C.skipDefaultNames = $('skipDefault').checked; persist(); };
 $('skipRepeats').checked = C.skipRepeatedChat;
 $('skipRepeats').onchange = () => { C.skipRepeatedChat = $('skipRepeats').checked; persist(); };
+// Shares and gift rushes: how long to wait, and how many make a "power share" or a "gift rush"
+for (const [key, id] of Object.entries({ shareWaitSec: 'burstShareWait', powerShareAt: 'burstPowerAt', giftGatherSec: 'burstGather', rushRecipients: 'burstRush' })) {
+  const input = $(id);
+  input.value = settings.tiktok.bursts[key];
+  input.oninput = () => { // an empty or half-typed box keeps the last good value; 0 switches that part off
+    const n = Number(input.value);
+    if (input.value === '' || !Number.isFinite(n) || n < 0) return;
+    settings.tiktok.bursts[key] = n; persist();
+  };
+  input.onblur = () => { input.value = settings.tiktok.bursts[key]; };
+}
 
 // voice (shared by both platforms)
 let kokoroVoices = [];
@@ -679,7 +707,7 @@ showConfig(config);
 fetch('/api/log').then((r) => r.json()).then((l) => { l.forEach(addLog); initialLogId = maxLogId; });
 
 // If the page is newer than the running server (after an update), say so instead of failing quietly.
-const NEEDS_SERVER_VERSION = 6;
+const NEEDS_SERVER_VERSION = 7;
 fetch('/api/version').then((r) => (r.ok ? r.json() : { version: 0 })).catch(() => ({ version: 0 }))
   .then((v) => { if (v.version < NEEDS_SERVER_VERSION) { $('restartBanner').hidden = false; clog('warn', 'app', 'The server is older than this page. Restart it: Ctrl+C, then npm start.'); } });
 

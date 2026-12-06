@@ -1,10 +1,11 @@
 {
   "name": "livevoice",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Speaks joins, gifts, shares and comments from your TikTok or YouTube live, out loud, on your own computer",
+  "engines": { "node": ">=20" },
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test test/",
     "start": "node server.js",
     "pack": "zip -r ../LiveVoice-share.zip . -x 'node_modules/*' '.git/*' 'config.json' 'settings.json' 'livevoice.log' 'gifts-cache.json' 'sounds/*' '*.DS_Store'"
   },

@@ -147,7 +147,7 @@
   #log div { display:flex; gap:10px; align-items:baseline; padding:9px 2px; border-bottom:1px solid var(--line); font-size:14px; }
   #log div:last-child { border-bottom:0; }
   #log .k { flex:none; min-width:66px; text-align:center; font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; padding:2px 8px; border-radius:999px; background:var(--raised); color:var(--dim); }
-  #log .k-gift, #log .k-follow, #log .k-subscribe { background:color-mix(in srgb, var(--brand-b) 16%, var(--surface)); color:var(--brand-t); }
+  #log .k-gift, #log .k-rush, #log .k-follow, #log .k-subscribe, #log .k-powershare { background:color-mix(in srgb, var(--brand-b) 16%, var(--surface)); color:var(--brand-t); }
   #log .muted { opacity:.62; }
   #log:empty::before, #syslog:empty::before { content:"Nothing here yet. When someone joins, sends a gift or chats, it shows up here. Use Test to try it now."; display:block; color:var(--dim); font-size:14px; padding:28px 4px; }
   #syslog:empty::before { content:"The log is empty."; }
@@ -282,13 +282,21 @@
       <div class="panel-title">Messages</div>
       <div class="card">
         <h2>What to say on <span class="platTag" data-name></span></h2>
-        <div class="hint" style="margin:0 0 14px">Use {user}, {gift}, {count}, {text}.<span data-for="tiktok"> Joins are grouped ("Ada, Sam and 3 others").</span></div>
+        <div class="hint" style="margin:0 0 14px">Use {user}, {gift}, {count}, {text}.<span data-for="tiktok"> Also {total} (diamonds), {recipients} (people in a gift rush) and {shares}. Joins are grouped ("Ada, Sam and 3 others").</span></div>
         <div id="rules"></div>
-        <div class="hint" data-for="tiktok" style="margin-top:12px"><b>Reading order:</b> gifts, then comments that @ you, then other comments, follows, shares, likes, and joins last. Nothing is cut off mid-sentence; the order only decides who is read next.</div>
+        <div class="hint" data-for="tiktok" style="margin-top:12px"><b>Reading order:</b> gifts, then comments that @ you, then other comments, follows, shares, likes, and joins last. Nothing is cut off mid-sentence; the order only decides who is read next. If someone sends a comment while their own gift is still waiting to be thanked, the gift is read first and the comment right after it.</div>
         <div class="hint" data-for="youtube" style="margin-top:12px"><b>Reading order:</b> Super Chats, then comments that @ you, then other comments, then new members and subscribers. Nothing is cut off mid-sentence.</div>
         <div class="hint" data-for="youtube">YouTube reports chat messages, Super Chats and Stickers, new members and gifted memberships. It does not report who subscribes, so Subscribers is detected from your subscriber count, without a name, and can lag by a minute or more. There are no joins, likes or shares.</div>
-        <label class="setting"><span>Skip nameless people<small>Names like user68465466, or emoji only. Gifts from them are still thanked, as "friend".</small></span><input type="checkbox" id="skipDefault"></label>
+        <label class="setting"><span>Skip nameless people<small>Names like user68465466, emoji only, or letters the voice cannot say (such as Arabic or Chinese). Names in a fancy font, like 𝓔𝓵𝓵𝓪, are turned back into plain letters and read as Ella. Gifts from nameless people are still thanked, as "friend".</small></span><input type="checkbox" id="skipDefault"></label>
         <label class="setting" style="margin-top:0"><span>Skip repeated comments<small>If the same person sends the same comment again within 10 minutes, it is not read the second time. "Hello" and "HELLO!!" count as the same.</small></span><input type="checkbox" id="skipRepeats"></label>
+      </div>
+      <div class="card" data-for="tiktok" id="burstCard">
+        <h2>Shares and gift rushes</h2>
+        <div class="hint" style="margin:0 0 6px">Some fans send a lot in one go. Instead of thanking every single one, LiveVoice waits a moment and thanks once. The messages and sounds are the "Gift rush" and "Power shares" rows above. Put 0 in a box to switch that part off.</div>
+        <label class="setting"><span>Wait after the last share, in seconds<small>Every share from a person restarts the wait. When it passes with no new share from them, they are thanked once.</small></span><input type="number" id="burstShareWait" min="0" max="60" step="1" style="width:90px"></label>
+        <label class="setting" style="margin-top:0"><span>Power share from this many shares<small>That many shares from one person in one go use the "Power shares" message. Fewer use the "Shares" message.</small></span><input type="number" id="burstPowerAt" min="0" max="1000" step="1" style="width:90px"></label>
+        <label class="setting" style="margin-top:0"><span>Wait for more gifts, in seconds<small>A gift is held this long, in case the same person is sending to other people too. 0 thanks every gift right away and turns gift rush off.</small></span><input type="number" id="burstGather" min="0" max="30" step="1" style="width:90px"></label>
+        <label class="setting" style="margin-top:0"><span>Gift rush from this many different people<small>One person sending gifts to the host and guests in the boxes. 3 means the host and two guests, or three guests. They get one thank-you instead of one per gift.</small></span><input type="number" id="burstRush" min="0" max="20" step="1" style="width:90px"></label>
       </div>
       <div class="card">
         <h2>Blocked words</h2>

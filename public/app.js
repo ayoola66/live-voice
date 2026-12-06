@@ -1,4 +1,5 @@
 import { foldFancy, clean, speakableName } from './names.mjs';
+import { isEnabled, setEnabled, syncEnabled } from './enabled.mjs';
 
 const $ = (id) => document.getElementById(id);
 const el =(tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -46,10 +47,13 @@ function buildSettings(stored) {
   };
   for (const p of Object.keys(KINDS)) {
     const sp = st[p] || {};
-    // hidden: event types left out of Live activity and the Log. Likes are off by default because they flood.
+    // hidden mirrors "which kinds are switched off" (see enabled.mjs). Likes are off by default because they flood.
     settings[p] = { hidden: Array.isArray(sp.hidden) ? sp.hidden : p === 'tiktok' ? ['like'] : [], rules: Object.fromEntries(Object.entries(KINDS[p]).map(([k, v]) => [k, { on: v.on, tpl: v.tpl, sound: '', ...(sp.rules?.[k] || {}) }])) };
   }
-  for (const p of Object.keys(KINDS)) settings[p].tiers = Array.isArray(st[p]?.tiers) ? st[p].tiers : []; // big-gift tiers: { min, sound, speak, tpl }
+  for (const p of Object.keys(KINDS)) {
+    settings[p].tiers = Array.isArray(st[p]?.tiers) ? st[p].tiers : []; // big-gift tiers: { min, sound, speak, tpl }
+    syncEnabled(settings[p]); // the Show chips and the Messages switches are one switch: anything off in either is off in both
+  }
   // Waiting times for shares and gifts. The server reads these from settings.json (see lib/flow.js for what each does).
   settings.tiktok.bursts = { ...BURST_DEFAULTS, ...Object.fromEntries(Object.entries(st.tiktok?.bursts || {}).filter(([k, v]) => k in BURST_DEFAULTS && Number.isFinite(Number(v)))) };
   settings.tiktok.giftRules = Array.isArray(st.tiktok?.giftRules) ? st.tiktok.giftRules : [];
@@ -299,6 +303,8 @@ function handleEvent(e) {
   const S = settings[e.platform] || settings.tiktok;
   const rule = S.rules[e.kind];
   const label = KINDS[e.platform]?.[e.kind]?.label || e.kind;
+  // Switched off (Show chip on Live, or the switch under Messages): nothing is spoken, no sound plays, nothing is listed.
+  if (!isEnabled(S, e.kind)) return countHidden(e.platform, e.kind);
   const sn = speakableName(e.user); // fancy fonts become plain letters; names the voice cannot say are not spoken
   const nameless = !sn.ok;
   const user = nameless ? 'friend' : sn.name;
@@ -322,9 +328,8 @@ function handleEvent(e) {
   else if (e.kind === 'chat' && C.skipRepeatedChat && !cooled(`chat:${user}|${sameText(e.text)}`, 10 * 60 * 1000)) why = 'same message repeated by this person within 10 minutes';
   else if (e.kind === 'join' && !cooled('join:' + user, 10 * 60 * 1000)) why = 'already welcomed in the last 10 minutes';
   else if (e.kind === 'like' && !cooled('like:' + user, 60 * 1000)) why = 'liked again within a minute';
-  if (S.hidden.includes(e.kind)) countHidden(e.platform, e.kind); // switched off in the Show filter: not listed, not logged
-  else logEvent(e, !why, why);
-  if (why) return S.hidden.includes(e.kind) ? undefined : noteSkip(why, e.user || '(no name)');
+  logEvent(e, !why, why);
+  if (why) return noteSkip(why, e.user || '(no name)');
 
   if (e.kind === 'rush' && tier) clog('info', 'rules', `Gift rush is worth ${total} diamonds in all, which reached your "at least ${tier.min}" tier, so that tier's message and sound are used`);
   if (e.kind === 'gift') clog('info', 'rules', tier ? `Gift "${e.giftName}" is worth ${total}, which reached your "at least ${tier.min}" tier` : gr ? `Gift "${e.giftName}" (worth ${total}) matched your "${gr.name}" row` : `Gift "${e.giftName}" (worth ${total}) has no tier or row of its own, so the general Gifts rule is used`);
@@ -350,7 +355,7 @@ function noteFancyName(raw, plain) {
 function flushJoins() {
   joinTimer = null;
   const names = joinBatch; joinBatch = [];
-  if (!names.length) return;
+  if (!names.length || !isEnabled(settings.tiktok, 'join')) return; // Joins switched off while these were waiting: say nothing
   const shown = names.slice(0, 3), rest = names.length - shown.length;
   const who = rest > 0 ? `${shown.join(', ')} and ${rest} other${rest > 1 ? 's' : ''}`
     : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0];
@@ -401,8 +406,8 @@ $('saveAll').onclick = async () => { await saveAccounts(); await saveSettings();
 function renderRules() {
   $('rules').replaceChildren(...Object.entries(KINDS[platform]).map(([k, meta]) => {
     const r = settings[platform].rules[k];
-    const cb = el('input', { type: 'checkbox', checked: r.on });
-    cb.onchange = () => { r.on = cb.checked; persist(); };
+    const cb = el('input', { type: 'checkbox', checked: isEnabled(settings[platform], k) });
+    cb.onchange = () => { setKindOn(k, cb.checked); }; // the same switch as the Show chip on Live
     const inp = el('input', { type: 'text', value: r.tpl });
     inp.oninput = () => { r.tpl = inp.value; persist(); };
     return el('div', { className: 'rule' }, el('label', {}, cb, meta.label), inp);
@@ -432,25 +437,29 @@ function addBlocked() {
   if (fresh.length) { persist(); clog('info', 'rules', `Blocked word added: ${fresh.map((w) => `"${w}"`).join(', ')}`); }
   renderBlocked();
 }
-// Show filter on the Live activity card: which event types are listed (and logged)
+// The one on/off switch per kind of event. The Show chips on Live and the switches under Messages both call this.
+// Off: not spoken, no sound, not listed. On: all three come back.
+function setKindOn(k, on) {
+  const S = settings[platform];
+  setEnabled(S, k, on);
+  if (!on) for (const row of [...$('log').children]) if (row.querySelector('.k-' + k)) row.remove();
+  clog('info', 'rules', `${KINDS[platform][k].label} turned ${on ? 'on' : 'off'}${on ? '' : ': it will not be spoken, played or listed'}`);
+  persist();
+  renderRules(); renderActivityFilter();
+}
+// Show chips on the Live activity card: pressed = shown and spoken
 const hiddenCount = {}, filterButtons = {};
 function filterLabel(k) {
   const meta = KINDS[platform][k], n = hiddenCount[platform + ':' + k] || 0;
-  return settings[platform].hidden.includes(k) && n ? `${meta.label} · ${n} hidden` : meta.label;
+  return !isEnabled(settings[platform], k) && n ? `${meta.label} · ${n} ignored` : meta.label;
 }
 function renderActivityFilter() {
   const S = settings[platform];
   for (const k of Object.keys(filterButtons)) delete filterButtons[k];
   $('activityFilter').replaceChildren(...Object.keys(KINDS[platform]).map((k) => {
     const b = el('button', { type: 'button', className: 'fchip', textContent: filterLabel(k) });
-    b.setAttribute('aria-pressed', String(!S.hidden.includes(k)));
-    b.onclick = () => {
-      const i = S.hidden.indexOf(k);
-      if (i >= 0) S.hidden.splice(i, 1);
-      else { S.hidden.push(k); for (const row of [...$('log').children]) if (row.querySelector('.k-' + k)) row.remove(); }
-      b.setAttribute('aria-pressed', String(i >= 0)); b.textContent = filterLabel(k);
-      persist();
-    };
+    b.setAttribute('aria-pressed', String(isEnabled(S, k)));
+    b.onclick = () => setKindOn(k, !isEnabled(settings[platform], k));
     filterButtons[k] = b;
     return b;
   }));

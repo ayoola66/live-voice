@@ -94,6 +94,8 @@ The free YouTube quota is 10,000 units a day and it resets at midnight Pacific t
 
 Under **Messages** you set what is said for each kind of event. You can use `{user}`, `{gift}`, `{count}`, `{text}`, and on TikTok also `{total}` (diamonds), `{recipients}` and `{shares}`. Joins are grouped ("Ada, Sam and 3 others"). On TikTok, **Chat** and **Likes** start switched off (likes because there are so many). Switch Chat on here if you want comments read out. On YouTube, Chat starts on.
 
+**On and off.** Each type has one switch. It is the tick box next to it under Messages, and also the chip on the Live tab. Untick it and that type is not spoken, plays no sound and is not listed, until you tick it again. On TikTok, Gift rush and Power shares are their own switches, separate from Gifts and Shares.
+
 **Reading order.** Gifts first, then comments that @ you, then other comments, follows, shares, likes, and joins last. Nothing is cut off while it is being said. A line that waits more than 2 minutes behind more important ones is dropped as too old.
 
 **Skip nameless people.** Names like `user68465466`, emoji-only names and names in letters the voice cannot say (such as Arabic or Chinese) are not read. A gift from them is still thanked, as "friend".

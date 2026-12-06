@@ -8,16 +8,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const net = require('node:net');
 const path = require('node:path');
-const crypto = require('node:crypto');
 
 const ROOT = path.join(__dirname, '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((resolve) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
-const hash = (p) => { try { return crypto.createHash('sha1').update(fs.readFileSync(p)).digest('hex'); } catch { return 'none'; } };
 
 let server, base, dir, events = [], abort;
-const realFiles = ['settings.json', 'config.json', 'livevoice.log'].map((f) => path.join(ROOT, f));
-const before = realFiles.map(hash);
 
 const post = (url, body) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
 const putSettings = (s) => fetch(base + '/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).then((r) => r.json());
@@ -115,6 +111,13 @@ test('other Test buttons still work as before (chat, join, follow, like, gift wi
   assert.equal(seen('gift')[0].total, 1000);
 });
 
-test('running the tests did not touch your own settings, keys or log', () => {
-  assert.deepEqual(realFiles.map(hash), before);
+// The test server must keep its files in the temporary folder. (Comparing your real files before and after would be
+// wrong: if you are running LiveVoice yourself, your own live changes them while the tests run.)
+test('the test server wrote its log and settings in the temporary folder, not next to server.js', async () => {
+  await post('/api/log', { level: 'info', src: 'test', msg: 'where does this go' });
+  assert.ok(fs.existsSync(path.join(dir, 'livevoice.log')), 'log is in the temp folder');
+  assert.match(fs.readFileSync(path.join(dir, 'livevoice.log'), 'utf8'), /where does this go/);
+  await putSettings(settings({ shareWaitSec: 5 }));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).tiktok.bursts.shareWaitSec, 5);
+  assert.ok(dir.startsWith(os.tmpdir()) && dir !== ROOT);
 });

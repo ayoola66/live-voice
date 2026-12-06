@@ -35,7 +35,7 @@ function buildSettings(stored) {
       blockedWords: Array.isArray(c.blockedWords) ? c.blockedWords : String(c.blocked || '').split(',').map((w) => w.trim()).filter(Boolean),
       engine: c.engine || 'kokoro', voice: c.voice || '',
       kokoroVoice: c.kokoroVoice || 'af_heart', rate: c.rate ?? 1, vol: c.vol ?? 1,
-      skipDefaultNames: c.skipDefaultNames ?? true, theme: c.theme || '',
+      skipDefaultNames: c.skipDefaultNames ?? true, skipRepeatedChat: c.skipRepeatedChat ?? true, theme: c.theme || '',
     },
   };
   for (const p of Object.keys(KINDS)) {
@@ -271,10 +271,13 @@ let joinBatch = [], joinTimer = null;
 const lastSpoke = new Map(); // per-user cooldowns for likes and joins
 function cooled(key, ms) {
   const now = Date.now();
+  if (lastSpoke.size > 5000) for (const [k, t] of lastSpoke) if (now - t > 15 * 60 * 1000) lastSpoke.delete(k); // keep the memory small on long lives
   if (now - (lastSpoke.get(key) || 0) < ms) return false;
   lastSpoke.set(key, now);
   return true;
 }
+// "Hello!", "hello" and "HELLO!!" count as the same message
+const sameText = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/(.)\1{2,}/g, '$1$1').trim();
 const giftKey = (s) => String(s || '').trim().toLowerCase();
 function handleEvent(e) {
   const S = settings[e.platform] || settings.tiktok;
@@ -297,6 +300,7 @@ function handleEvent(e) {
   else if (!speak && !sound) why = `"${label}" is turned off`;
   else if (nameless && e.kind !== 'gift' && e.kind !== 'subscribe' && C.skipDefaultNames) why = 'person has no real name (like user68465466)';
   else if (e.kind === 'chat' && !clean(e.text, 120)) why = 'message has no readable text (emoji only, or empty)';
+  else if (e.kind === 'chat' && C.skipRepeatedChat && !cooled(`chat:${user}|${sameText(e.text)}`, 10 * 60 * 1000)) why = 'same message repeated by this person within 10 minutes';
   else if (e.kind === 'join' && !cooled('join:' + user, 10 * 60 * 1000)) why = 'already welcomed in the last 10 minutes';
   else if (e.kind === 'like' && !cooled('like:' + user, 60 * 1000)) why = 'liked again within a minute';
   if (S.hidden.includes(e.kind)) countHidden(e.platform, e.kind); // switched off in the Show filter: not listed, not logged
@@ -426,6 +430,8 @@ $('blockedNew').onkeydown = (ev) => { if (ev.key === 'Enter') addBlocked(); };
 renderBlocked();
 $('skipDefault').checked = C.skipDefaultNames;
 $('skipDefault').onchange = () => { C.skipDefaultNames = $('skipDefault').checked; persist(); };
+$('skipRepeats').checked = C.skipRepeatedChat;
+$('skipRepeats').onchange = () => { C.skipRepeatedChat = $('skipRepeats').checked; persist(); };
 
 // voice (shared by both platforms)
 let kokoroVoices = [];

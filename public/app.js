@@ -159,32 +159,43 @@ let speaking = false;
 let muted = false;
 let skipRequested = false;
 const soundLabel = (id) => (id.startsWith('builtin:') ? (BUILTIN[id]?.label || id) : id);
-function enqueue(text, priority = 0, sound = '') {
+// Reading order when several things wait to be spoken: lower number is read first.
+// Nothing is interrupted, the order only decides who goes next. Same rank = first come, first read.
+const RANK = { system: 0, gift: 0, mention: 1, chat: 2, follow: 3, subscribe: 3, share: 4, like: 5, join: 6 };
+const STALE_MS = 2 * 60 * 1000; // a comment, follow or join that waited this long behind gifts is not worth reading any more
+function enqueue(text, rank = RANK.chat, sound = '') {
   if (!text && !sound) return;
   if (muted) return noteSkip('Mute is on');
   if (queue.length >= MAX_QUEUE) {
-    if (!priority) { clog('warn', 'voice', `Queue full (${MAX_QUEUE}), dropped: "${text}"`); return; } // busy: drop low-priority lines
-    const i = queue.findLastIndex((q) => !q.priority);   // make room for a gift
-    if (i >= 0) { clog('warn', 'voice', `Queue full, dropped to make room for a gift: "${queue[i].text}"`); queue.splice(i, 1); }
+    let worst = 0; // the last item with the lowest priority
+    queue.forEach((q, i) => { if (q.rank >= queue[worst].rank) worst = i; });
+    if (rank >= queue[worst].rank) { clog('warn', 'voice', `Queue full (${MAX_QUEUE}), dropped: "${text}"`); return; }
+    clog('warn', 'voice', `Queue full, dropped to make room for something more important: "${queue[worst].text}"`);
+    queue.splice(worst, 1);
   }
-  if (priority) {
-    const i = queue.findIndex((q) => !q.priority);
-    queue.splice(i < 0 ? queue.length : i, 0, { text, priority, sound });
-  } else queue.push({ text, priority, sound });
+  const i = queue.findIndex((q) => q.rank > rank);
+  queue.splice(i < 0 ? queue.length : i, 0, { text, rank, sound, at: Date.now() });
   pump();
 }
 let currentAudio = null;
 function pump() {
   $('queueInfo').textContent = `Queue: ${queue.length}`;
   if (speaking || !queue.length) return;
-  const { text, sound } = queue.shift();
+  let item;
+  while ((item = queue.shift())) {
+    if (item.rank >= RANK.chat && Date.now() - item.at > STALE_MS) { noteSkip('waited over 2 minutes behind more important things, too old to read'); continue; }
+    break;
+  }
+  if (!item) { $('queueInfo').textContent = 'Queue: 0'; return; }
+  const { text, sound } = item;
   speaking = true; skipRequested = false;
   $('queueInfo').textContent = `Queue: ${queue.length}`;
   document.body.classList.add('speaking');
   $('nowSpeaking').hidden = false;
   $('nowSpeaking').replaceChildren(text ? el('span', {}, 'Now speaking: ', el('b', { textContent: text })) : el('span', { textContent: `Playing ${soundLabel(sound)}` }));
   clog('ok', 'voice', text ? `Speaking: "${text}"${sound ? ` (sound: ${soundLabel(sound)})` : ''}` : `Playing sound: ${soundLabel(sound)}`);
-  const done = () => { speaking = false; currentAudio = null; if (!queue.length) { document.body.classList.remove('speaking'); $('nowSpeaking').hidden = true; } pump(); };
+  let finished = false; // an audio element can report its end twice (pause, then ended); count it once so two lines never start together
+  const done = () => { if (finished) return; finished = true; speaking = false; currentAudio = null; if (!queue.length) { document.body.classList.remove('speaking'); $('nowSpeaking').hidden = true; } pump(); };
   const speak = () => {
     if (!text || skipRequested) return done();
     if (C.engine === 'kokoro') speakKokoro(text, done);
@@ -278,6 +289,12 @@ function cooled(key, ms) {
 }
 // "Hello!", "hello" and "HELLO!!" count as the same message
 const sameText = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/(.)\1{2,}/g, '$1$1').trim();
+// @mentions of you: "@coachaog" in a TikTok comment, or your YouTube handle
+let myNames = {};
+const mentionsMe = (platform, text) => {
+  const name = String(myNames[platform] || '').replace(/^@/, '').trim().toLowerCase();
+  return !!name && String(text || '').toLowerCase().includes('@' + name);
+};
 const giftKey = (s) => String(s || '').trim().toLowerCase();
 function handleEvent(e) {
   const S = settings[e.platform] || settings.tiktok;
@@ -314,7 +331,10 @@ function handleEvent(e) {
     return;
   }
   const text = speak ? fill(tpl, { user, gift: clean(e.giftName, 40), count: e.count > 1 ? e.count : '', total: total || '', text: clean(e.text, 120) }).replace(/\s+/g, ' ').trim() : '';
-  enqueue(text, e.kind === 'gift' ? 1 : 0, sound);
+  // A comment that @mentions you jumps ahead of other comments
+  const rank = e.kind === 'chat' && mentionsMe(e.platform, e.text) ? RANK.mention : (RANK[e.kind] ?? RANK.chat);
+  if (rank === RANK.mention) clog('info', 'rules', `Comment from ${user} mentions you, so it is read before other comments`);
+  enqueue(text, rank, sound);
 }
 function flushJoins() {
   joinTimer = null;
@@ -324,7 +344,7 @@ function flushJoins() {
   const who = rest > 0 ? `${shown.join(', ')} and ${rest} other${rest > 1 ? 's' : ''}`
     : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0];
   const r = settings.tiktok.rules.join;
-  enqueue(r.on ? fill(r.tpl, { user: who }) : '', 0, r.sound);
+  enqueue(r.on ? fill(r.tpl, { user: who }) : '', RANK.join, r.sound);
 }
 
 // ---------- UI ----------
@@ -352,7 +372,7 @@ function setPlatform(p, save = false) {
 }
 document.querySelectorAll('#platform button').forEach((b) => (b.onclick = () => setPlatform(b.dataset.p, true)));
 
-$('connect').onclick = () => { enqueue('Voice is on'); post('/api/connect', { platform }); };
+$('connect').onclick = () => { enqueue('Voice is on', RANK.system); post('/api/connect', { platform }); };
 $('disconnect').onclick = () => post('/api/disconnect');
 $('skip').onclick = stopSpeaking;
 $('mute').onclick = () => {
@@ -462,6 +482,7 @@ for (const [id, key, out] of [['rate', 'rate', 'rateV'], ['vol', 'vol', 'volV']]
 // accounts (saved by themselves when you click out of a box)
 const FIELDS = ['tiktokUsername', 'youtubeHandle', 'youtubeApiKey', 'eulerApiKey', 'youtubePollSeconds'];
 function showConfig(c) {
+  myNames = { tiktok: c.tiktokUsername, youtube: c.youtubeHandle };
   if (c.platform !== platform) setPlatform(c.platform);
   $('tiktokUsername').value = c.tiktokUsername; $('youtubeHandle').value = c.youtubeHandle;
   $('youtubePollSeconds').value = c.youtubePollSeconds;
@@ -672,7 +693,7 @@ es.onmessage = (m) => {
     const justConnected = d.state === 'connected' && live.state !== 'connected';
     if (d.state !== 'connected' || justConnected) { live.pulse = null; live.events = 0; live.lastEventAt = 0; }
     live.state = d.state; live.platform = d.platform || '';
-    if (justConnected) enqueue(`Connected to ${d.platform === 'youtube' ? 'YouTube' : 'TikTok'}. Listening now.`, 1);
+    if (justConnected) enqueue(`Connected to ${d.platform === 'youtube' ? 'YouTube' : 'TikTok'}. Listening now.`, RANK.system);
     renderLive();
   }
   else if (d.type === 'pulse') { live.pulse = d; renderLive(); }

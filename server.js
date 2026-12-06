@@ -399,7 +399,7 @@ app.post('/api/simulate', (req, res) => {
     ? { giftName: `a £${total || 5}.00 Super Chat`, count: 1, total: total || 5 }
     : { giftName: String(req.body.giftName || 'Rose').slice(0, 60), count: total || 5, diamonds: 1, total: total || 5 };
   const extra = kind === 'gift' ? gifts
-    : kind === 'chat' ? { text: 'Hello coach, great stream!' }
+    : kind === 'chat' ? { text: String(req.body.text || 'Hello coach, great stream!').slice(0, 200) }
     : kind === 'like' ? { count: 15 } : {};
   emit(platform, kind, kind === 'subscribe' ? '' : user, kind === 'subscribe' ? { count: 1 } : extra); // subscribers have no name
   res.json({ ok: true });

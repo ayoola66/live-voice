@@ -42,6 +42,7 @@ function buildSettings(stored) {
     const sp = st[p] || {};
     settings[p] = { rules: Object.fromEntries(Object.entries(KINDS[p]).map(([k, v]) => [k, { on: v.on, tpl: v.tpl, sound: '', ...(sp.rules?.[k] || {}) }])) };
   }
+  for (const p of Object.keys(KINDS)) settings[p].tiers = Array.isArray(st[p]?.tiers) ? st[p].tiers : []; // big-gift tiers: { min, sound, speak, tpl }
   settings.tiktok.giftRules = Array.isArray(st.tiktok?.giftRules) ? st.tiktok.giftRules : [];
   settings.tiktok.seenGifts = Array.isArray(st.tiktok?.seenGifts) ? st.tiktok.seenGifts : [];
   return settings;
@@ -277,11 +278,14 @@ function handleEvent(e) {
   const nameless = unnamed(e.user);
   const user = nameless ? 'friend' : clean(e.user, 24);
   if (e.kind === 'gift' && e.platform === 'tiktok') rememberGift(e.giftName);
-  // A gift with its own row overrides the general Gifts rule.
-  const gr = e.kind === 'gift' ? S.giftRules?.find((r) => giftKey(r.name) && giftKey(r.name) === giftKey(e.giftName)) : null;
-  const sound = gr ? gr.sound : rule?.sound;
-  const speak = gr ? gr.speak : rule?.on;
-  const tpl = (gr?.tpl || '').trim() || rule?.tpl || '';
+  // A gift worth enough reaches a big-gift tier (the highest one reached wins); otherwise a gift with its own row, otherwise the general Gifts rule.
+  const total = Number(e.total) || 0;
+  const tier = e.kind === 'gift' ? [...(S.tiers || [])].filter((t) => Number(t.min) > 0 && total >= Number(t.min)).sort((a, b) => b.min - a.min)[0] : null;
+  const gr = e.kind === 'gift' && !tier ? S.giftRules?.find((r) => giftKey(r.name) && giftKey(r.name) === giftKey(e.giftName)) : null;
+  const pick = tier || gr;
+  const sound = pick ? pick.sound : rule?.sound;
+  const speak = pick ? pick.speak : rule?.on;
+  const tpl = (pick?.tpl || '').trim() || rule?.tpl || '';
 
   let why = '';
   if (isBlocked(e.user) || isBlocked(e.text)) why = 'name or message has a blocked word';
@@ -292,13 +296,13 @@ function handleEvent(e) {
   logEvent(e, !why, why);
   if (why) return noteSkip(why, e.user || '(no name)');
 
-  if (e.kind === 'gift') clog('info', 'rules', gr ? `Gift "${e.giftName}" matched your "${gr.name}" row` : `Gift "${e.giftName}" has no row of its own, so the general Gifts rule is used`);
+  if (e.kind === 'gift') clog('info', 'rules', tier ? `Gift "${e.giftName}" is worth ${total}, which reached your "at least ${tier.min}" tier` : gr ? `Gift "${e.giftName}" (worth ${total}) matched your "${gr.name}" row` : `Gift "${e.giftName}" (worth ${total}) has no tier or row of its own, so the general Gifts rule is used`);
   if (e.kind === 'join') {
     joinBatch.push(user);
     joinTimer ??= setTimeout(flushJoins, 4000);
     return;
   }
-  const text = speak ? fill(tpl, { user, gift: clean(e.giftName, 40), count: e.count > 1 ? e.count : '', text: clean(e.text, 120) }).replace(/\s+/g, ' ').trim() : '';
+  const text = speak ? fill(tpl, { user, gift: clean(e.giftName, 40), count: e.count > 1 ? e.count : '', total: total || '', text: clean(e.text, 120) }).replace(/\s+/g, ' ').trim() : '';
   enqueue(text, e.kind === 'gift' ? 1 : 0, sound);
 }
 function flushJoins() {
@@ -504,7 +508,35 @@ function renderSounds() {
     soundSelect(rules[k].sound, (v) => { rules[k].sound = v; persist(); }),
     el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(rules[k].sound, undefined, false) }))));
   $('giftRules').replaceChildren(...settings.tiktok.giftRules.map(giftRow));
+  renderTiers();
 }
+const TIER_HELP = {
+  tiktok: 'Counts the total diamonds of one gift or one tap streak: 115 Roses (1 diamond each) is 115, and 5 Galaxies (1,000 each) is 5,000. The highest tier reached wins and replaces that gift\'s own row. Use {total} in the message for the diamond count.',
+  youtube: 'Counts a Super Chat or Super Sticker amount as a plain number in your channel\'s currency (a £5.00 Super Chat is 5). Each Super Chat is its own event, so two £5 Super Chats are not added together. Use {total} in the message for the amount.',
+};
+function tierRow(t, i) {
+  const unit = platform === 'tiktok' ? 'diamonds' : 'in your currency';
+  const min = el('input', { type: 'number', min: 1, value: t.min || '', placeholder: platform === 'tiktok' ? '100' : '25' });
+  min.oninput = () => { t.min = Number(min.value) || 0; persist(); };
+  const speak = el('input', { type: 'checkbox', checked: t.speak });
+  speak.onchange = () => { t.speak = speak.checked; persist(); };
+  const tpl = el('input', { type: 'text', value: t.tpl || '', placeholder: 'e.g. Wow {user}, thank you so much!' });
+  tpl.oninput = () => { t.tpl = tpl.value; persist(); };
+  return el('div', { className: 'trow' }, el('div', { className: 'at' }, 'At least', min, unit),
+    soundSelect(t.sound, (v) => { t.sound = v; persist(); }),
+    el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(t.sound, undefined, false) }),
+    el('label', { className: 'chk' }, speak, 'Say it aloud'), tpl,
+    el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', platform, giftName: 'Rose', total: Number(t.min) || 1 }) }),
+    el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings[platform].tiers.splice(i, 1); persist(); renderTiers(); } }));
+}
+function renderTiers() {
+  $('tierHint').textContent = TIER_HELP[platform];
+  $('tierRules').replaceChildren(...settings[platform].tiers.map(tierRow));
+}
+$('addTier').onclick = () => {
+  settings[platform].tiers.push({ min: platform === 'tiktok' ? 100 : 25, sound: 'builtin:fanfare', speak: true, tpl: 'Wow {user}, thank you so much!' });
+  persist(); renderTiers();
+};
 const loadLibrary = () => fetch('/api/sounds').then((r) => r.json()).then((l) => { library = l; renderSounds(); });
 $('addSound').onclick = () => $('soundFiles').click();
 $('soundFiles').onchange = async () => {

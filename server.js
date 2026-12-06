@@ -97,8 +97,9 @@ function onTikTokGift(d, nameOf) {
   const key = `${d.user?.userId || who}:${d.giftId ?? giftName}`;
   const data = { giftName, count: d.repeatCount || 1, diamonds: d.giftDetails?.diamondCount || 0 };
   const announce = (why) => {
-    log('ok', 'tiktok', `Gift: ${who} sent ${data.count} × ${giftName} (${why})`);
-    emit('tiktok', 'gift', nameOf(d), data);
+    const total = data.diamonds * data.count; // value in diamonds: price of one gift x how many were sent
+    log('ok', 'tiktok', `Gift: ${who} sent ${data.count} × ${giftName}, worth ${total} diamond${total === 1 ? '' : 's'} (${why})`);
+    emit('tiktok', 'gift', nameOf(d), { ...data, total });
   };
   let s = streaks.get(key);
   if (!streakable) return announce('single gift');
@@ -254,9 +255,9 @@ function handleYouTubeMessage(m) {
   switch (s.type) {
     case 'textMessageEvent': return emit('youtube', 'chat', user, { text: s.displayMessage });
     case 'superChatEvent':
-      return emit('youtube', 'gift', user, { giftName: `a ${s.superChatDetails?.amountDisplayString} Super Chat`, count: 1, text: s.superChatDetails?.userComment });
+      return emit('youtube', 'gift', user, { giftName: `a ${s.superChatDetails?.amountDisplayString} Super Chat`, count: 1, total: Number(s.superChatDetails?.amountMicros) / 1e6 || 0, text: s.superChatDetails?.userComment });
     case 'superStickerEvent':
-      return emit('youtube', 'gift', user, { giftName: `a ${s.superStickerDetails?.amountDisplayString} Super Sticker`, count: 1 });
+      return emit('youtube', 'gift', user, { giftName: `a ${s.superStickerDetails?.amountDisplayString} Super Sticker`, count: 1, total: Number(s.superStickerDetails?.amountMicros) / 1e6 || 0 });
     case 'newSponsorEvent': return emit('youtube', 'follow', user, { member: true });
     case 'memberMilestoneChatEvent': return emit('youtube', 'follow', user, { member: true });
     case 'membershipGiftingEvent':
@@ -382,7 +383,10 @@ app.post('/api/simulate', (req, res) => {
     if (!req.body.noEnd) setTimeout(() => onTikTokGift(gift(3, true), nameOf), 1200 + 3000);
     return res.json({ ok: true });
   }
-  const gifts = platform === 'youtube' ? { giftName: 'a £5.00 Super Chat', count: 1 } : { giftName: String(req.body.giftName || 'Rose').slice(0, 60), count: 5 };
+  const total = Number(req.body.total) || 0; // the Test button on a big-gift tier asks for a gift worth exactly this much
+  const gifts = platform === 'youtube'
+    ? { giftName: `a £${total || 5}.00 Super Chat`, count: 1, total: total || 5 }
+    : { giftName: String(req.body.giftName || 'Rose').slice(0, 60), count: total || 5, diamonds: 1, total: total || 5 };
   const extra = kind === 'gift' ? gifts
     : kind === 'chat' ? { text: 'Hello coach, great stream!' }
     : kind === 'like' ? { count: 15 } : {};

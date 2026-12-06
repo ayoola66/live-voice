@@ -70,6 +70,9 @@
   #syslog .l { text-transform:uppercase; font-weight:700; }
   #syslog .ok .l { color:var(--ok); } #syslog .error .l, #syslog .error .m { color:var(--bad); } #syslog .warn .l, #syslog .warn .m { color:var(--warn); }
   #syslog .skip { color:var(--dim); }
+  .trow { display:grid; gap:8px; align-items:center; margin-bottom:8px; grid-template-columns: 1.1fr 1.2fr auto auto 1.4fr auto auto; }
+  .trow .chk { margin:0; color:var(--text); display:flex; gap:6px; align-items:center; font-size:13px; white-space:nowrap; }
+  .trow .at { display:flex; gap:6px; align-items:center; font-size:13px; white-space:nowrap; } .trow .at input { width:90px; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
   .chip { display:inline-flex; align-items:center; gap:6px; background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:3px 6px 3px 12px; font-size:13px; }
   .chip button { border:0; background:transparent; padding:0 6px; font-size:16px; line-height:1; color:var(--dim); }
@@ -77,7 +80,7 @@
   #saveState { font-size:13px; color:var(--dim); } #saveState.bad { color:var(--bad); font-weight:600; }
   .platTag { color:var(--brand-b); font-weight:700; }
   h3 { font-size:14px; margin:18px 0 8px; }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; } .grow { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } .grow, .trow { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
@@ -148,6 +151,11 @@
     <datalist id="giftNames"></datalist>
     </div>
     <div class="hint" data-for="youtube">YouTube has no named gifts. Every Super Chat, Super Sticker and gifted membership uses the Super Chats row above.</div>
+
+    <h3>Big gifts: say something special at a total value</h3>
+    <div class="hint" id="tierHint" style="margin:0 0 8px"></div>
+    <div id="tierRules"></div>
+    <div class="row"><button id="addTier">Add a tier</button></div>
   </section>
 
   <section class="card">

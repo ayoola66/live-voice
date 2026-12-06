@@ -100,6 +100,7 @@ function addLog(e) {
   if (e.id <= maxLogId) return;
   maxLogId = e.id;
   logEntries.push(e); if (logEntries.length > 500) logEntries.shift();
+  if (e.level === 'error' && e.id > initialLogId && currentPanel !== 'log') $('logBadge').hidden = false;
   const row = el('div', { className: e.level, hidden: logFilter === 'problems' && !isProblem(e.level) },
     el('span', { className: 't', textContent: new Date(e.t).toLocaleTimeString([], { hour12: false }) }),
     el('span', { className: 'l', textContent: e.level }),
@@ -178,8 +179,11 @@ function pump() {
   const { text, sound } = queue.shift();
   speaking = true; skipRequested = false;
   $('queueInfo').textContent = `Queue: ${queue.length}`;
+  document.body.classList.add('speaking');
+  $('nowSpeaking').hidden = false;
+  $('nowSpeaking').replaceChildren(text ? el('span', {}, 'Now speaking: ', el('b', { textContent: text })) : el('span', { textContent: `Playing ${soundLabel(sound)}` }));
   clog('ok', 'voice', text ? `Speaking: "${text}"${sound ? ` (sound: ${soundLabel(sound)})` : ''}` : `Playing sound: ${soundLabel(sound)}`);
-  const done = () => { speaking = false; currentAudio = null; pump(); };
+  const done = () => { speaking = false; currentAudio = null; if (!queue.length) { document.body.classList.remove('speaking'); $('nowSpeaking').hidden = true; } pump(); };
   const speak = () => {
     if (!text || skipRequested) return done();
     if (C.engine === 'kokoro') speakKokoro(text, done);
@@ -322,7 +326,7 @@ function logEvent(e, spoken, why) {
   const who = e.user || 'someone';
   const detail = e.kind === 'gift' ? `sent ${e.count > 1 ? e.count + ' × ' : ''}${e.giftName}`
     : e.kind === 'chat' ? `: ${e.text}` : e.kind === 'like' ? `liked × ${e.count || 1}` : e.kind === 'join' ? 'joined' : e.kind === 'share' ? 'shared' : e.kind === 'subscribe' ? 'subscribed' : e.platform === 'youtube' ? 'became a member' : 'followed';
-  row.append(el('span', { className: 'k', textContent: e.kind }), `${who} ${detail}`);
+  row.append(el('span', { className: 'k k-' + e.kind, textContent: e.kind }), `${who} ${detail}`);
   $('log').prepend(row);
   while ($('log').children.length > 200) $('log').lastChild.remove();
 }
@@ -337,7 +341,7 @@ function setPlatform(p, save = false) {
   document.querySelectorAll('[data-for]').forEach((n) => (n.hidden = n.dataset.for !== p));
   document.querySelectorAll('[data-name]').forEach((n) => (n.textContent = PLATFORM_NAME[p]));
   renderRules(); renderSims(); renderSounds();
-  if (save) post('/api/config', { platform: p });
+  if (save) post('/api/config', { platform: p }).catch(() => {});
 }
 document.querySelectorAll('#platform button').forEach((b) => (b.onclick = () => setPlatform(b.dataset.p, true)));
 
@@ -595,11 +599,24 @@ function renderLive() {
 }
 setInterval(renderLive, 1000);
 
+// ---------- navigation: Live, Messages, Sound & voice, Accounts, Log ----------
+let currentPanel = 'live', initialLogId = Infinity;
+function showPanel(name) {
+  currentPanel = name;
+  document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('on', p.id === 'panel-' + name));
+  document.querySelectorAll('.nav button').forEach((b) => { b.classList.toggle('on', b.dataset.nav === name); b.toggleAttribute('aria-current', b.dataset.nav === name); });
+  if (name === 'log') $('logBadge').hidden = true;
+  localStorage.setItem('livevoice-panel', name);
+  scrollTo({ top: 0 });
+}
+document.querySelectorAll('.nav button').forEach((b) => (b.onclick = () => showPanel(b.dataset.nav)));
+showPanel(['live', 'messages', 'audio', 'accounts', 'log'].includes(localStorage.getItem('livevoice-panel')) ? localStorage.getItem('livevoice-panel') : 'live');
+
 // ---------- start: show the saved platform, then listen to the server ----------
 const config = await fetch('/api/config').then((r) => r.json());
 setPlatform(config.platform);
 showConfig(config);
-fetch('/api/log').then((r) => r.json()).then((l) => l.forEach(addLog));
+fetch('/api/log').then((r) => r.json()).then((l) => { l.forEach(addLog); initialLogId = maxLogId; });
 
 // If the page is newer than the running server (after an update), say so instead of failing quietly.
 const NEEDS_SERVER_VERSION = 5;
@@ -611,6 +628,8 @@ es.onmessage = (m) => {
   const d = JSON.parse(m.data);
   if (d.type === 'status') {
     $('statusMsg').textContent = d.message; $('status').className = d.state; showStatusHelp(d);
+    document.body.dataset.state = d.state;
+    $('pillText').textContent = d.state === 'connected' ? `Connected to ${PLATFORM_NAME[d.platform] || 'live'}` : d.state === 'connecting' ? 'Connecting...' : d.state === 'error' ? 'Problem, see Live' : 'Not connected';
     const justConnected = d.state === 'connected' && live.state !== 'connected';
     if (d.state !== 'connected' || justConnected) { live.pulse = null; live.events = 0; live.lastEventAt = 0; }
     live.state = d.state; live.platform = d.platform || '';

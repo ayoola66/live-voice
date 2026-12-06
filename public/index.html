@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>LiveVoice</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
@@ -11,198 +11,359 @@
 <meta name="theme-color" content="#1A1033">
 <script>document.documentElement.dataset.theme = localStorage.getItem("livevoice-theme") || "light"; document.documentElement.dataset.platform = localStorage.getItem("livevoice-platform") || "tiktok";</script>
 <style>
-  :root, :root[data-theme="dark"] { color-scheme:dark; --bg:#11131a; --card:#1b1f2a; --line:#2c3242; --text:#eef0f6; --dim:#9aa3b8; --accent:#7c5cff; --on-accent:#fff; --ok:#2ecc8f; --bad:#ff5d6c; --warn:#f5b942; --btn:#262b3a; --panel:#232838; --field:#12151d; }
-  :root[data-theme="light"] { color-scheme:light; --bg:#f4f6fb; --card:#ffffff; --line:#d9deea; --text:#1a1e2b; --dim:#5b6479; --accent:#6a4cf0; --on-accent:#fff; --ok:#1a9d6b; --bad:#d93a4b; --warn:#b97a00; --btn:#eef1f8; --panel:#eef1f8; --field:#ffffff; }
-  @media (prefers-color-scheme: light) { :root[data-theme="system"] { color-scheme:light; --bg:#f4f6fb; --card:#ffffff; --line:#d9deea; --text:#1a1e2b; --dim:#5b6479; --accent:#6a4cf0; --ok:#1a9d6b; --bad:#d93a4b; --warn:#b97a00; --btn:#eef1f8; --panel:#eef1f8; --field:#ffffff; } }
-  /* Brand colours follow the platform: TikTok = black with cyan and pink, YouTube = red. */
-  :root[data-platform="tiktok"] { --accent:#111111; --on-accent:#ffffff; --brand-a:#25f4ee; --brand-b:#fe2c55; }
-  :root[data-platform="tiktok"][data-theme="dark"] { --accent:#ffffff; --on-accent:#000000; }
-  @media (prefers-color-scheme: dark) { :root[data-platform="tiktok"][data-theme="system"] { --accent:#ffffff; --on-accent:#000000; } }
-  :root[data-platform="youtube"] { --accent:#e5261f; --on-accent:#ffffff; --brand-a:#ff0000; --brand-b:#e5261f; }
-  :root[data-platform="youtube"][data-theme="dark"] { --accent:#ff3b30; }
-  body::before { content:""; position:fixed; inset:0 0 auto 0; height:5px; background:linear-gradient(90deg, var(--brand-a), var(--brand-b)); z-index:10; }
-  .card { box-shadow: inset 0 3px 0 var(--brand-b); }
-  input[type=range], input[type=checkbox] { accent-color: var(--accent); }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width: 980px; margin: 0 auto; padding: 20px; display:grid; gap:16px; grid-template-columns: 1fr 1fr; }
-  header { grid-column: 1 / -1; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
-  h1 { font-size: 22px; margin:0; } h1.brand { display:flex; align-items:center; gap:10px; } h1.brand img { border-radius:9px; } h2 { font-size: 15px; margin:0 0 10px; color:var(--dim); font-weight:600; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
-  .wide { grid-column: 1 / -1; }
-  button { font:inherit; color:var(--text); background:var(--btn); border:1px solid var(--line); border-radius:8px; padding:8px 14px; cursor:pointer; }
-  button:hover { border-color: var(--accent); }
-  button.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
-  .seg { display:inline-flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
-  .seg button { border:0; border-radius:0; padding:10px 22px; background:transparent; }
-  .seg button.on { background:var(--accent); color:var(--on-accent); font-weight:600; }
-  .seg.small button { padding:6px 12px; font-size:13px; }
-  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-  #status { margin-top:12px; padding:10px 12px; border-radius:8px; background:var(--panel); border-left:4px solid var(--dim); }
-  #status.connected { border-color:var(--ok); background:color-mix(in srgb, var(--ok) 14%, var(--panel)); font-weight:600; }
-  #status.connected #statusMsg::before { content:"● "; color:var(--ok); }
-  #liveLine { font-weight:400; }
-  #status.connected #statusMsg::before { animation: blink 1.6s ease-in-out infinite; }
-  @keyframes blink { 50% { opacity:.35; } }
-  #status.error { border-color:var(--bad); } #status.connecting { border-color:var(--warn); }
-  label { display:block; color:var(--dim); font-size:13px; margin:10px 0 4px; }
-  input[type=text], input[type=password], input[type=number], select, textarea { width:100%; font:inherit; color:var(--text); background:var(--field); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
-  textarea { min-height:60px; resize:vertical; }
-  .rule { display:grid; grid-template-columns: 140px 1fr; gap:10px; align-items:center; margin-bottom:8px; }
-  .rule label { margin:0; display:flex; gap:6px; align-items:center; color:var(--text); font-size:14px; }
-  #log { height:260px; overflow:auto; font-size:14px; }
-  #log div { padding:4px 0; border-bottom:1px solid var(--line); }
-  #log .k { display:inline-block; min-width:54px; color:var(--dim); font-size:12px; text-transform:uppercase; }
-  #log .muted { color:var(--dim); }
-  .hint { color:var(--dim); font-size:13px; margin-top:6px; }
+  /* ---------- Tokens. Light first; Night and System (dark OS) override. ---------- */
+  :root {
+    color-scheme: light;
+    --bg:#F5F5F7; --surface:#FFFFFF; --raised:#EFEFF3; --line:#E3E3E8;
+    --text:#1D1D1F; --dim:#6E6E73;
+    --ok:#167A52; --bad:#C62A3A; --warn:#8A5A00;
+    --toggle-off:#B8B8C0; --shadow:0 1px 2px rgba(0,0,0,.05), 0 6px 20px rgba(0,0,0,.05);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg:#0C0C10; --surface:#17171C; --raised:#22222A; --line:#2B2B33;
+    --text:#F5F5F7; --dim:#A0A0AB;
+    --ok:#35D399; --bad:#FF6B78; --warn:#F5B942;
+    --toggle-off:#4A4A55; --shadow:none;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root[data-theme="system"] {
+      color-scheme: dark;
+      --bg:#0C0C10; --surface:#17171C; --raised:#22222A; --line:#2B2B33;
+      --text:#F5F5F7; --dim:#A0A0AB;
+      --ok:#35D399; --bad:#FF6B78; --warn:#F5B942;
+      --toggle-off:#4A4A55; --shadow:none;
+    }
+  }
+  /* Brand colours follow the platform: TikTok = black with cyan and pink, YouTube = red.
+     --accent fills buttons, --brand-t is the same hue made readable as text. */
+  :root[data-platform="tiktok"]  { --accent:#111111; --on-accent:#FFFFFF; --brand-a:#25F4EE; --brand-b:#FE2C55; --brand-t:#E01E4B; }
+  :root[data-platform="youtube"] { --accent:#C8261B; --on-accent:#FFFFFF; --brand-a:#FF0000; --brand-b:#E5261F; --brand-t:#C8261B; }
+  :root[data-theme="dark"][data-platform="tiktok"]  { --accent:#FFFFFF; --on-accent:#000000; --brand-t:#FF5C7A; }
+  :root[data-theme="dark"][data-platform="youtube"] { --accent:#E5392F; --brand-t:#FF5A4F; }
+  @media (prefers-color-scheme: dark) {
+    :root[data-theme="system"][data-platform="tiktok"]  { --accent:#FFFFFF; --on-accent:#000000; --brand-t:#FF5C7A; }
+    :root[data-theme="system"][data-platform="youtube"] { --accent:#E5392F; --brand-t:#FF5A4F; }
+  }
+
+  /* ---------- Base ---------- */
+  * { box-sizing:border-box; }
   [hidden] { display:none !important; }
-  a.btn { display:inline-block; font:inherit; font-size:13px; color:var(--text); background:var(--btn); border:1px solid var(--line); border-radius:8px; padding:7px 12px; text-decoration:none; }
-  a.btn:hover { border-color:var(--accent); }
-  a.btn.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
-  #statusActions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
-  .keyhelp { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0 0; }
-  button.small { padding:5px 10px; font-size:13px; }
-  .krow, .grow { display:grid; gap:8px; align-items:center; margin-bottom:8px; }
-  .krow { grid-template-columns: 140px 1fr auto; }
-  .grow { grid-template-columns: 1.2fr 1.2fr auto auto 1.4fr auto auto; }
-  .grow .chk { margin:0; color:var(--text); display:flex; gap:6px; align-items:center; font-size:13px; white-space:nowrap; }
-  .lib .item { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); }
+  html { scrollbar-gutter:stable; }
+  body { margin:0; font:15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased; }
+  body::before { content:""; position:fixed; inset:0 0 auto 0; height:4px; background:linear-gradient(90deg, var(--brand-a), var(--brand-b)); z-index:20; }
+  h2 { font-size:17px; font-weight:600; margin:0 0 4px; letter-spacing:-.01em; }
+  h3 { font-size:13px; font-weight:600; margin:24px 0 8px; color:var(--dim); text-transform:uppercase; letter-spacing:.04em; }
+  .hint { color:var(--dim); font-size:13px; margin-top:6px; }
+  .platTag { color:var(--brand-t); }
+  label { display:block; color:var(--dim); font-size:13px; font-weight:500; margin:14px 0 6px; }
+  :focus-visible { outline:2px solid var(--brand-t); outline-offset:2px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .spacer { flex:1; }
+
+  /* ---------- Controls ---------- */
+  button, a.btn { font:inherit; font-weight:500; color:var(--text); background:var(--raised); border:1px solid transparent; border-radius:10px; min-height:36px; padding:0 14px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; text-decoration:none; transition:filter .12s; }
+  button:hover, a.btn:hover { filter:brightness(.96); }
+  :root[data-theme="dark"] button:hover, :root[data-theme="dark"] a.btn:hover { filter:brightness(1.18); }
+  button:active { transform:scale(.98); }
+  button.primary, a.btn.primary { background:var(--accent); color:var(--on-accent); font-weight:600; }
+  button.small { min-height:30px; padding:0 11px; font-size:13px; }
+  input[type=text], input[type=password], input[type=number], select { width:100%; min-height:38px; font:inherit; color:var(--text); background:var(--raised); border:1px solid transparent; border-radius:10px; padding:0 12px; }
+  input::placeholder { color:var(--dim); opacity:.9; }
+  input[type=text]:focus, input[type=password]:focus, input[type=number]:focus, select:focus { outline:2px solid var(--brand-t); outline-offset:0; background:var(--surface); }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .seg { display:inline-flex; background:var(--raised); border-radius:11px; padding:3px; gap:2px; }
+  .seg button { background:transparent; min-height:30px; padding:0 16px; border-radius:8px; color:var(--dim); }
+  .seg button.on { background:var(--surface); color:var(--text); font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,.18); }
+  #platform button { min-height:34px; padding:0 18px; }
+  #platform button.on { background:var(--accent); color:var(--on-accent); box-shadow:none; }
+  input[type=checkbox] { appearance:none; -webkit-appearance:none; width:40px; height:24px; border-radius:12px; background:var(--toggle-off); position:relative; cursor:pointer; flex:none; margin:0; transition:background .15s; }
+  input[type=checkbox]::after { content:""; position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.35); transition:transform .15s; }
+  input[type=checkbox]:checked { background:var(--ok); }
+  input[type=checkbox]:checked::after { transform:translateX(16px); }
+  @media (pointer:coarse) { button, a.btn, input[type=text], input[type=password], input[type=number], select { min-height:44px; } button.small { min-height:40px; } }
+
+  /* ---------- Shell: top bar, sidebar (tab bar on a phone), content ---------- */
+  .appbar { position:sticky; top:0; z-index:10; display:flex; align-items:center; gap:14px; padding:10px 20px 8px; margin-top:4px; background:var(--bg); }
+  .brand { display:flex; align-items:center; gap:10px; font-size:19px; font-weight:700; letter-spacing:-.02em; }
+  .brand img { width:32px; height:32px; border-radius:8px; }
+  #saveState { font-size:13px; color:var(--dim); } #saveState.bad { color:var(--bad); font-weight:600; }
+  .shell { display:grid; grid-template-columns:216px minmax(0,1fr); max-width:1200px; margin:0 auto; }
+  .nav { position:sticky; top:62px; align-self:start; display:flex; flex-direction:column; gap:2px; padding:8px 12px 20px 20px; }
+  .nav button { justify-content:flex-start; gap:12px; background:transparent; color:var(--dim); font-size:15px; min-height:40px; padding:0 12px; border-radius:10px; position:relative; }
+  .nav button svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .nav button:hover { background:var(--raised); filter:none; }
+  .nav button.on { background:var(--surface); color:var(--text); font-weight:600; box-shadow:var(--shadow); }
+  .nav button.on svg { color:var(--brand-t); }
+  .nav .badge { position:absolute; top:7px; left:26px; width:9px; height:9px; border-radius:50%; background:var(--bad); border:2px solid var(--bg); }
+  main { padding:8px 20px 48px 8px; min-width:0; }
+  .controlbar { position:sticky; top:62px; z-index:8; display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 12px; margin-bottom:16px; background:color-mix(in srgb, var(--surface) 95%, transparent); -webkit-backdrop-filter:blur(16px) saturate(1.4); backdrop-filter:blur(16px) saturate(1.4); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); }
+  @media (prefers-reduced-transparency: reduce) { .controlbar { background:var(--surface); backdrop-filter:none; -webkit-backdrop-filter:none; } }
+  .pill { display:inline-flex; align-items:center; gap:8px; font-size:13px; font-weight:600; color:var(--dim); padding:0 4px; }
+  .pill i { width:9px; height:9px; border-radius:50%; background:var(--dim); }
+  body[data-state="connected"] .pill { color:var(--ok); } body[data-state="connected"] .pill i { background:var(--ok); box-shadow:0 0 0 4px color-mix(in srgb, var(--ok) 22%, transparent); }
+  body[data-state="connecting"] .pill { color:var(--warn); } body[data-state="connecting"] .pill i { background:var(--warn); }
+  body[data-state="error"] .pill { color:var(--bad); } body[data-state="error"] .pill i { background:var(--bad); }
+  #queueInfo { margin:0; font-variant-numeric:tabular-nums; }
+
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:20px; box-shadow:var(--shadow); margin-bottom:16px; }
+  .grid2 { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:16px; align-items:start; }
+  .grid2 > .card { margin-bottom:0; }
+  .panel { display:none; } .panel.on { display:block; }
+  .panel-title { font-size:28px; font-weight:700; letter-spacing:-.025em; margin:2px 0 14px; }
+
+  /* ---------- Live: hero, voice meter, activity ---------- */
+  .hero { display:flex; align-items:center; gap:24px; padding:24px; position:relative; overflow:hidden; }
+  .hero::before { content:""; position:absolute; inset:0; background:radial-gradient(90% 160% at 0% 0%, color-mix(in srgb, var(--brand-b) 15%, transparent), transparent 62%); pointer-events:none; }
+  .meter { width:112px; flex:none; position:relative; opacity:.38; transition:opacity .3s; }
+  body[data-state="connected"] .meter { opacity:1; }
+  .meter svg { display:block; width:100%; height:auto; overflow:visible; }
+  .meter rect { fill:url(#meterGrad); transform-box:fill-box; transform-origin:center; }
+  body.speaking .meter rect { animation:vm .8s ease-in-out infinite alternate; animation-delay:var(--d); }
+  @keyframes vm { from { transform:scaleY(.4); } to { transform:scaleY(1); } }
+  .hero-text { position:relative; min-width:0; }
+  .eyebrow { font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+  .eyebrow::before { content:"Offline"; }
+  body[data-state="connected"] .eyebrow { color:var(--ok); } body[data-state="connected"] .eyebrow::before { content:"On air"; }
+  body[data-state="connecting"] .eyebrow { color:var(--warn); } body[data-state="connecting"] .eyebrow::before { content:"Connecting"; }
+  body[data-state="error"] .eyebrow { color:var(--bad); } body[data-state="error"] .eyebrow::before { content:"Needs attention"; }
+  #statusMsg { display:block; font-size:21px; font-weight:650; letter-spacing:-.015em; line-height:1.25; margin:2px 0; }
+  .now { margin-top:10px; font-size:14px; color:var(--text); }
+  .now b { color:var(--brand-t); font-weight:600; }
+  #statusActions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  #log { max-height:min(56vh, 560px); overflow:auto; }
+  #log div { display:flex; gap:10px; align-items:baseline; padding:9px 2px; border-bottom:1px solid var(--line); font-size:14px; }
+  #log div:last-child { border-bottom:0; }
+  #log .k { flex:none; min-width:66px; text-align:center; font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; padding:2px 8px; border-radius:999px; background:var(--raised); color:var(--dim); }
+  #log .k-gift, #log .k-follow, #log .k-subscribe { background:color-mix(in srgb, var(--brand-b) 16%, var(--surface)); color:var(--brand-t); }
+  #log .muted { opacity:.62; }
+  #log:empty::before, #syslog:empty::before { content:"Nothing here yet. When someone joins, sends a gift or chats, it shows up here. Use Test to try it now."; display:block; color:var(--dim); font-size:14px; padding:28px 4px; }
+  #syslog:empty::before { content:"The log is empty."; }
+
+  /* ---------- Rules, sounds, tiers ---------- */
+  .rule { display:grid; grid-template-columns:176px minmax(0,1fr); gap:12px; align-items:center; margin-bottom:10px; }
+  .rule label { margin:0; display:flex; gap:10px; align-items:center; color:var(--text); font-size:15px; font-weight:500; }
+  .setting { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:12px 0; border-top:1px solid var(--line); margin-top:14px; }
+  .setting span { color:var(--text); font-weight:500; } .setting small { display:block; color:var(--dim); font-size:13px; font-weight:400; margin-top:2px; }
+  .krow, .grow, .trow { display:grid; gap:8px; align-items:center; margin-bottom:8px; }
+  .krow { grid-template-columns:176px minmax(0,1fr) auto; }
+  .grow { grid-template-columns:1.2fr 1.2fr auto auto 1.4fr auto auto; }
+  .trow { grid-template-columns:1.1fr 1.2fr auto auto 1.4fr auto auto; }
+  .grow .chk, .trow .chk { margin:0; color:var(--text); display:flex; gap:8px; align-items:center; font-size:13px; white-space:nowrap; }
+  .trow .at { display:flex; gap:8px; align-items:center; font-size:13px; white-space:nowrap; } .trow .at input { width:88px; }
+  .lib .item { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
   .lib .item .name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .lib .tag { color:var(--dim); font-size:12px; }
-  #syslog { height:300px; overflow:auto; font:12.5px/1.4 ui-monospace, Menlo, monospace; }
-  #syslog div { padding:3px 0; border-bottom:1px solid var(--line); display:grid; grid-template-columns: 62px 56px 66px 1fr; gap:8px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .chip { display:inline-flex; align-items:center; gap:4px; background:var(--raised); border-radius:999px; padding:4px 6px 4px 14px; font-size:14px; }
+  .chip button { min-height:24px; width:24px; padding:0; border-radius:50%; background:transparent; font-size:17px; line-height:1; color:var(--dim); }
+  .chip button:hover { color:var(--bad); background:color-mix(in srgb, var(--bad) 12%, transparent); filter:none; }
+  .keyhelp { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0 0; }
+  .voice-grid { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; }
+  .voice-grid label.full, .voice-grid .full { grid-column:1 / -1; }
+
+  /* ---------- Log ---------- */
+  #syslog { height:min(60vh, 600px); overflow:auto; font:12.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  #syslog div { padding:5px 2px; border-bottom:1px solid var(--line); display:grid; grid-template-columns:64px 52px 66px minmax(0,1fr); gap:8px; }
   #syslog .t, #syslog .s { color:var(--dim); }
   #syslog .l { text-transform:uppercase; font-weight:700; }
   #syslog .ok .l { color:var(--ok); } #syslog .error .l, #syslog .error .m { color:var(--bad); } #syslog .warn .l, #syslog .warn .m { color:var(--warn); }
   #syslog .skip { color:var(--dim); }
-  .trow { display:grid; gap:8px; align-items:center; margin-bottom:8px; grid-template-columns: 1.1fr 1.2fr auto auto 1.4fr auto auto; }
-  .trow .chk { margin:0; color:var(--text); display:flex; gap:6px; align-items:center; font-size:13px; white-space:nowrap; }
-  .trow .at { display:flex; gap:6px; align-items:center; font-size:13px; white-space:nowrap; } .trow .at input { width:90px; }
-  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-  .chip { display:inline-flex; align-items:center; gap:6px; background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:3px 6px 3px 12px; font-size:13px; }
-  .chip button { border:0; background:transparent; padding:0 6px; font-size:16px; line-height:1; color:var(--dim); }
-  .chip button:hover { color:var(--bad); }
-  #saveState { font-size:13px; color:var(--dim); } #saveState.bad { color:var(--bad); font-weight:600; }
-  .platTag { color:var(--brand-b); font-weight:700; }
-  h3 { font-size:14px; margin:18px 0 8px; }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; } .grow, .trow { grid-template-columns: 1fr 1fr; } }
+
+  /* ---------- Phone: the sidebar becomes a bottom tab bar ---------- */
+  @media (max-width: 860px) {
+    .shell { grid-template-columns:1fr; }
+    .appbar { padding:10px 14px 8px; flex-wrap:wrap; } .appbar .spacer { display:none; }
+    .nav { position:fixed; left:0; right:0; bottom:0; top:auto; z-index:15; flex-direction:row; justify-content:space-around; gap:0; padding:6px 6px calc(6px + env(safe-area-inset-bottom)); background:var(--surface); border-top:1px solid var(--line); }
+    .nav button { flex-direction:column; gap:2px; font-size:11.5px; min-height:50px; padding:4px 2px; flex:1; justify-content:center; }
+    .nav button.on { background:transparent; box-shadow:none; }
+    .nav .badge { left:calc(50% + 6px); top:4px; }
+    main { padding:4px 14px 96px; }
+    .controlbar { position:static; } .controlbar .spacer, #queueInfo { display:none; } .controlbar button:not(.seg button) { flex:1 1 auto; }
+    .grid2 { grid-template-columns:1fr; }
+    .hero { flex-direction:column; align-items:flex-start; gap:14px; padding:20px; } .meter { width:92px; }
+    .rule, .krow { grid-template-columns:1fr; gap:6px; }
+    .grow, .trow { grid-template-columns:1fr 1fr; }
+    .voice-grid { grid-template-columns:1fr; }
+    #syslog div { grid-template-columns:58px 48px minmax(0,1fr); } #syslog .s { display:none; }
+    .panel-title { font-size:24px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
-<body>
-<main>
-  <div id="restartBanner" class="card wide" hidden style="border-color:var(--warn);background:color-mix(in srgb, var(--warn) 14%, var(--card))"><b>Restart needed.</b> This page is newer than the LiveVoice program running behind it, so some buttons will not work right. In the terminal press Ctrl+C, run <code>npm start</code>, then refresh this page.</div>
-  <header>
-    <h1 class="brand"><img src="/logo.svg" alt="" width="36" height="36">LiveVoice</h1>
-    <div class="row"><div class="seg small" id="theme" role="group" aria-label="Theme"><button data-t="light">Day</button><button data-t="system">System</button><button data-t="dark">Night</button></div><span id="saveState">Loading settings...</span><button id="saveAll">Save</button><span class="hint" id="queueInfo">Queue: 0</span><button id="skip">Skip</button><button id="mute">Mute</button></div>
-  </header>
+<body data-state="idle">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="meterGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF8A5B"/><stop offset="1" stop-color="#FF2E93"/></linearGradient></defs></svg>
 
-  <section class="card wide">
-    <h2>I am streaming on</h2>
-    <div class="row">
-      <div class="seg" id="platform"><button data-p="tiktok">TikTok</button><button data-p="youtube">YouTube</button></div>
+<div id="restartBanner" class="card" hidden style="margin:12px 20px;border-color:var(--warn)"><b>Restart needed.</b> This page is newer than the LiveVoice program running behind it, so some buttons will not work right. In the terminal press Ctrl+C, run <code>npm start</code>, then refresh this page.</div>
+
+<header class="appbar">
+  <div class="brand"><img src="/logo.svg" alt="">LiveVoice</div>
+  <div class="spacer"></div>
+  <span id="saveState">Loading settings...</span>
+  <button id="saveAll" class="small">Save</button>
+  <div class="seg" id="theme" role="group" aria-label="Appearance"><button data-t="light">Day</button><button data-t="system">System</button><button data-t="dark">Night</button></div>
+</header>
+
+<div class="shell">
+  <nav class="nav" aria-label="Sections">
+    <button data-nav="live" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.6"/><path d="M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10M4 4.5a11 11 0 0 0 0 15M20 4.5a11 11 0 0 1 0 15"/></svg>Live</button>
+    <button data-nav="messages"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h9"/></svg>Messages</button>
+    <button data-nav="audio"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L13 19V5L7.5 9.5H4z"/><path d="M16.5 9a4.2 4.2 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg><span>Sound<span class="hide-phone"> &amp; voice</span></span></button>
+    <button data-nav="accounts"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>Accounts</button>
+    <button data-nav="log"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>Log<i class="badge" id="logBadge" hidden></i></button>
+  </nav>
+
+  <main>
+    <div class="controlbar">
+      <div class="seg" id="platform" role="group" aria-label="Platform"><button data-p="tiktok">TikTok</button><button data-p="youtube">YouTube</button></div>
+      <span class="pill" id="pill"><i></i><span id="pillText">Not connected</span></span>
+      <div class="spacer"></div>
       <button class="primary" id="connect">Connect</button>
       <button id="disconnect">Disconnect</button>
+      <span class="hint" id="queueInfo">Queue: 0</span>
+      <button id="skip">Skip</button>
+      <button id="mute">Mute</button>
     </div>
-    <div id="status">
-      <span id="statusMsg">Not connected</span>
-      <div id="liveLine" class="hint" hidden></div>
-      <div id="ytNote" class="hint" hidden>YouTube does not say who joins or subscribes. LiveVoice watches your subscriber count instead and announces a new subscriber without a name, usually within a minute. To test chat, send a message from your other account.</div>
-      <div id="statusActions" hidden></div>
-    </div>
-  </section>
 
-  <section class="card">
-    <h2>What to say on <span class="platTag" data-name></span></h2>
-    <div id="rules"></div>
-    <div class="hint">Use {user}, {gift}, {count}, {text}.<span data-for="tiktok"> Joins are grouped ("Ada, Sam and 3 others").</span></div>
-    <div class="hint" data-for="youtube">YouTube reports chat messages, Super Chats and Stickers, new members and gifted memberships. It does not report who subscribes, so Subscribers is detected from your subscriber count, without a name, and can lag by a minute or more. There are no joins, likes or shares.</div>
-    <label class="chk" style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="skipDefault"> Skip nameless people (names like user68465466, or emoji only)</label>
-    <div class="hint">Gifts from nameless people are still thanked, as "friend".</div>
-    <label>Blocked words. Names or messages containing any of these are not read aloud.</label>
-    <div class="row"><input type="text" id="blockedNew" placeholder="Type a word, press Enter" style="flex:1"><button id="blockedAdd" class="primary">Add</button></div>
-    <div id="blockedList" class="chips"></div>
-    <div class="hint" id="blockedNote"></div>
-  </section>
+    <!-- ===== Live ===== -->
+    <section class="panel on" id="panel-live" aria-label="Live">
+      <div class="card hero">
+        <div class="meter" aria-hidden="true">
+          <svg viewBox="70 100 372 312">
+            <rect x="77" y="162" width="30" height="50" rx="15" style="--d:-.1s"/><rect x="118" y="118" width="30" height="152" rx="15" style="--d:-.5s"/>
+            <rect x="159" y="108" width="30" height="199" rx="15" style="--d:-.2s"/><rect x="200" y="120" width="30" height="223" rx="15" style="--d:-.75s"/>
+            <rect x="241" y="181" width="30" height="223" rx="15" style="--d:-.45s"/><rect x="282" y="120" width="30" height="223" rx="15" style="--d:-.15s"/>
+            <rect x="323" y="108" width="30" height="199" rx="15" style="--d:-.6s"/><rect x="364" y="118" width="30" height="152" rx="15" style="--d:-.3s"/>
+            <rect x="405" y="162" width="30" height="50" rx="15" style="--d:-.55s"/>
+          </svg>
+        </div>
+        <div class="hero-text">
+          <div class="eyebrow"></div>
+          <div id="status" aria-live="polite">
+            <span id="statusMsg">Not connected</span>
+            <div id="liveLine" class="hint" hidden></div>
+            <div id="ytNote" class="hint" hidden>YouTube does not say who joins or subscribes. LiveVoice watches your subscriber count instead and announces a new subscriber without a name, usually within a minute. To test chat, send a message from your other account.</div>
+            <div id="statusActions" hidden></div>
+          </div>
+          <div class="now" id="nowSpeaking" hidden></div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h2>Live activity</h2><div id="log" aria-live="off"></div></div>
+        <div class="card">
+          <h2>Try it without going live</h2>
+          <div class="hint" style="margin:0 0 12px">These go through your real messages and sounds, so you hear exactly what a live would. Showing <span class="platTag" data-name></span> events.</div>
+          <div class="row" id="sim"></div>
+        </div>
+      </div>
+    </section>
 
-  <section class="card">
-    <h2>Voice</h2>
-    <label>Voice engine</label>
-    <select id="engine"><option value="browser">Browser voice (instant, robotic)</option><option value="kokoro">Kokoro (free, natural, runs on this computer)</option></select>
-    <div class="hint" id="engineNote"></div>
-    <label>Voice</label><select id="voice"></select>
-    <label>Speed <span id="rateV"></span></label><input type="range" id="rate" min="0.6" max="1.6" step="0.1">
-    <label>Volume <span id="volV"></span></label><input type="range" id="vol" min="0" max="1" step="0.1">
-    <h2 style="margin-top:18px">Test without going live (<span class="platTag" data-name></span>)</h2>
-    <div class="row" id="sim"></div>
-  </section>
+    <!-- ===== Messages ===== -->
+    <section class="panel" id="panel-messages" aria-label="Messages">
+      <div class="panel-title">Messages</div>
+      <div class="card">
+        <h2>What to say on <span class="platTag" data-name></span></h2>
+        <div class="hint" style="margin:0 0 14px">Use {user}, {gift}, {count}, {text}.<span data-for="tiktok"> Joins are grouped ("Ada, Sam and 3 others").</span></div>
+        <div id="rules"></div>
+        <div class="hint" data-for="youtube">YouTube reports chat messages, Super Chats and Stickers, new members and gifted memberships. It does not report who subscribes, so Subscribers is detected from your subscriber count, without a name, and can lag by a minute or more. There are no joins, likes or shares.</div>
+        <label class="setting"><span>Skip nameless people<small>Names like user68465466, or emoji only. Gifts from them are still thanked, as "friend".</small></span><input type="checkbox" id="skipDefault"></label>
+      </div>
+      <div class="card">
+        <h2>Blocked words</h2>
+        <div class="hint" style="margin:0 0 12px">Names or messages containing any of these are not read aloud.</div>
+        <div class="row"><input type="text" id="blockedNew" placeholder="Type a word, press Enter" style="flex:1;min-width:180px"><button id="blockedAdd" class="primary">Add</button></div>
+        <div id="blockedList" class="chips"></div>
+        <div class="hint" id="blockedNote"></div>
+      </div>
+    </section>
 
-  <section class="card wide">
-    <h2>Sound effects for <span class="platTag" data-name></span></h2>
-    <div class="row">
-      <button id="addSound" class="primary">Add sound files</button>
-      <input type="file" id="soundFiles" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple hidden>
-      <span class="hint" id="soundNote">mp3, wav, ogg or m4a, up to 10 MB each. They are kept in the "sounds" folder next to server.js.</span>
-    </div>
-    <div class="lib" id="soundLib"></div>
-    <label>Sound effects volume <span id="sfxV"></span></label><input type="range" id="sfxVol" min="0" max="1" step="0.1">
+    <!-- ===== Sound and voice ===== -->
+    <section class="panel" id="panel-audio" aria-label="Sound and voice">
+      <div class="panel-title">Sound &amp; voice</div>
+      <div class="card">
+        <h2>Voice</h2>
+        <div class="voice-grid">
+          <div><label>Voice engine</label>
+            <select id="engine"><option value="browser">Browser voice (instant, robotic)</option><option value="kokoro">Kokoro (free, natural, runs on this computer)</option></select></div>
+          <div><label>Voice</label><select id="voice"></select></div>
+          <div class="hint full" id="engineNote"></div>
+          <div><label>Speed <span id="rateV"></span></label><input type="range" id="rate" min="0.6" max="1.6" step="0.1"></div>
+          <div><label>Volume <span id="volV"></span></label><input type="range" id="vol" min="0" max="1" step="0.1"></div>
+        </div>
+      </div>
 
-    <h3>Sound for each event</h3>
-    <div id="kindSounds"></div>
+      <div class="card">
+        <h2>Sound effects for <span class="platTag" data-name></span></h2>
+        <div class="row" style="margin-top:10px">
+          <button id="addSound" class="primary">Add sound files</button>
+          <input type="file" id="soundFiles" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" multiple hidden>
+          <span class="hint" id="soundNote" style="margin:0">mp3, wav, ogg or m4a, up to 10 MB each. They are kept in the "sounds" folder next to server.js.</span>
+        </div>
+        <div class="lib" id="soundLib"></div>
+        <label>Sound effects volume <span id="sfxV"></span></label><input type="range" id="sfxVol" min="0" max="1" step="0.1">
 
-    <div data-for="tiktok">
-    <h3>Sound for a specific gift</h3>
-    <div class="hint" style="margin:0 0 8px">A gift with its own row here uses that sound. Any other gift uses the Gifts sound above. Leave the message empty to use the Gifts message. A tapped gift like Rose is spoken when the fan stops tapping, a few seconds after the last tap.</div>
-    <div id="giftRules"></div>
-    <div class="row"><button id="addGift">Add a gift</button><span class="hint" id="giftNote"></span></div>
-    <datalist id="giftNames"></datalist>
-    </div>
-    <div class="hint" data-for="youtube">YouTube has no named gifts. Every Super Chat, Super Sticker and gifted membership uses the Super Chats row above.</div>
+        <h3>Sound for each event</h3>
+        <div id="kindSounds"></div>
 
-    <h3>Big gifts: say something special at a total value</h3>
-    <div class="hint" id="tierHint" style="margin:0 0 8px"></div>
-    <div id="tierRules"></div>
-    <div class="row"><button id="addTier">Add a tier</button></div>
-  </section>
+        <div data-for="tiktok">
+          <h3>Sound for a specific gift</h3>
+          <div class="hint" style="margin:0 0 10px">A gift with its own row here uses that sound. Any other gift uses the Gifts sound above. Leave the message empty to use the Gifts message. A tapped gift like Rose is spoken when the fan stops tapping, a few seconds after the last tap.</div>
+          <div id="giftRules"></div>
+          <div class="row"><button id="addGift">Add a gift</button><span class="hint" id="giftNote" style="margin:0"></span></div>
+          <datalist id="giftNames"></datalist>
+        </div>
+        <div class="hint" data-for="youtube">YouTube has no named gifts. Every Super Chat, Super Sticker and gifted membership uses the Super Chats row above.</div>
 
-  <section class="card">
-    <h2>Accounts: <span class="platTag" data-name></span></h2>
-    <div data-for="tiktok">
-    <label>TikTok username</label><input type="text" id="tiktokUsername" placeholder="yourname (without the @)">
-    <label>Euler Stream API key (optional, for TikTok rate limits) <span id="euKeyState"></span></label><input type="password" id="eulerApiKey" placeholder="Leave blank to keep the saved key">
-    <div class="keyhelp">
-      <a class="btn" href="https://www.eulerstream.com/dashboard" target="_blank" rel="noopener">Get Euler Stream key</a>
-      <span class="hint">Euler Stream is the service that lets TikTok connect. Sign up free, then copy your key from the dashboard.</span>
-    </div>
-    </div>
-    <div data-for="youtube">
-    <label>YouTube handle</label><input type="text" id="youtubeHandle" placeholder="yourhandle (without the @)">
-    <label>YouTube API key <span id="ytKeyState"></span></label><input type="password" id="youtubeApiKey" placeholder="Leave blank to keep the saved key">
-    <div class="keyhelp">
-      <a class="btn primary" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">1. Turn on YouTube API</a>
-      <a class="btn primary" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">2. Get API key</a>
-      <span class="hint">Opens Google Cloud. Sign in if asked, then Create credentials &gt; API key.</span>
-    </div>
-    <label>YouTube check interval (seconds)</label><input type="number" id="youtubePollSeconds" min="3" max="60">
-    <div class="hint" id="pollHint"></div>
-    </div>
-    <div class="hint" style="margin-top:12px">Changes here save by themselves when you click out of a box.</div>
-  </section>
+        <h3>Big gifts: say something special at a total value</h3>
+        <div class="hint" id="tierHint" style="margin:0 0 10px"></div>
+        <div id="tierRules"></div>
+        <div class="row"><button id="addTier">Add a tier</button></div>
+      </div>
+    </section>
 
-  <section class="card">
-    <h2>Live activity</h2>
-    <div id="log"></div>
-  </section>
+    <!-- ===== Accounts ===== -->
+    <section class="panel" id="panel-accounts" aria-label="Accounts">
+      <div class="panel-title">Accounts</div>
+      <div class="card" style="max-width:640px">
+        <h2><span class="platTag" data-name></span> account</h2>
+        <div data-for="tiktok">
+          <label>TikTok username</label><input type="text" id="tiktokUsername" placeholder="yourname (without the @)">
+          <label>Euler Stream API key (optional, for TikTok rate limits) <span id="euKeyState"></span></label><input type="password" id="eulerApiKey" placeholder="Leave blank to keep the saved key">
+          <div class="keyhelp">
+            <a class="btn" href="https://www.eulerstream.com/dashboard" target="_blank" rel="noopener">Get Euler Stream key</a>
+            <span class="hint" style="margin:0">Euler Stream is the service that lets TikTok connect. Sign up free, then copy your key from the dashboard.</span>
+          </div>
+        </div>
+        <div data-for="youtube">
+          <label>YouTube handle</label><input type="text" id="youtubeHandle" placeholder="yourhandle (without the @)">
+          <label>YouTube API key <span id="ytKeyState"></span></label><input type="password" id="youtubeApiKey" placeholder="Leave blank to keep the saved key">
+          <div class="keyhelp">
+            <a class="btn primary" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">1. Turn on YouTube API</a>
+            <a class="btn primary" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">2. Get API key</a>
+            <span class="hint" style="margin:0">Opens Google Cloud. Sign in if asked, then Create credentials &gt; API key.</span>
+          </div>
+          <label>YouTube check interval (seconds)</label><input type="number" id="youtubePollSeconds" min="3" max="60">
+          <div class="hint" id="pollHint"></div>
+        </div>
+        <div class="hint" style="margin-top:16px">Changes here save by themselves when you click out of a box. Keys stay on this computer.</div>
+      </div>
+    </section>
 
-  <section class="card wide">
-    <h2>Log: what worked and what failed</h2>
-    <div class="row" style="margin-bottom:8px">
-      <div class="seg small" id="logFilter" role="group" aria-label="Log filter"><button data-f="all" class="on">Everything</button><button data-f="problems">Problems only</button></div>
-      <button class="small" id="logCopy">Copy log</button><button class="small" id="logClear">Clear</button>
-      <span class="hint" id="logNote">Also saved in livevoice.log next to server.js.</span>
-    </div>
-    <div id="syslog"></div>
-  </section>
-</main>
+    <!-- ===== Log ===== -->
+    <section class="panel" id="panel-log" aria-label="Log">
+      <div class="panel-title">Log</div>
+      <div class="card">
+        <h2>What worked and what failed</h2>
+        <div class="row" style="margin:10px 0">
+          <div class="seg" id="logFilter" role="group" aria-label="Log filter"><button data-f="all" class="on">Everything</button><button data-f="problems">Problems only</button></div>
+          <button class="small" id="logCopy">Copy log</button><button class="small" id="logClear">Clear</button>
+          <span class="hint" id="logNote" style="margin:0">Also saved in livevoice.log next to server.js.</span>
+        </div>
+        <div id="syslog"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<style>@media (max-width: 860px) { .hide-phone { display:none; } }</style>
 <script type="module" src="app.js"></script>
 </body>
 </html>

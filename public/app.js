@@ -1,5 +1,6 @@
 import { foldFancy, clean, speakableName } from './names.mjs';
 import { isEnabled, setEnabled, syncEnabled } from './enabled.mjs';
+import { pickGiftRule } from './gifts.mjs';
 
 const $ = (id) => document.getElementById(id);
 const el =(tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -298,7 +299,6 @@ const mentionsMe = (platform, text) => {
   const name = String(myNames[platform] || '').replace(/^@/, '').trim().toLowerCase();
   return !!name && String(text || '').toLowerCase().includes('@' + name);
 };
-const giftKey = (s) => String(s || '').trim().toLowerCase();
 function handleEvent(e) {
   const S = settings[e.platform] || settings.tiktok;
   const rule = S.rules[e.kind];
@@ -311,11 +311,10 @@ function handleEvent(e) {
   if (sn.ok && sn.changed) noteFancyName(e.user, sn.name);
   const giftLike = e.kind === 'gift' || e.kind === 'rush'; // thanked even when the name cannot be said ("friend")
   if (e.kind === 'gift' && e.platform === 'tiktok') rememberGift(e.giftName);
-  // A gift worth enough reaches a big-gift tier (the highest one reached wins); otherwise a gift with its own row, otherwise the general Gifts rule.
+  // A gift with its own row (Money Gun, Corgi ...) always uses that row, whatever it is worth. A gift without one
+  // reaches the highest big-gift tier its value allows; otherwise the general Gifts rule. (See gifts.mjs.)
   const total = Number(e.total) || 0;
-  const tier = giftLike ? [...(S.tiers || [])].filter((t) => Number(t.min) > 0 && total >= Number(t.min)).sort((a, b) => b.min - a.min)[0] : null;
-  const gr = e.kind === 'gift' && !tier ? S.giftRules?.find((r) => giftKey(r.name) && giftKey(r.name) === giftKey(e.giftName)) : null;
-  const pick = tier || gr;
+  const { row: gr, tier, reached, pick } = pickGiftRule(S, { kind: e.kind, giftName: e.giftName, total });
   const sound = pick ? pick.sound : rule?.sound;
   const speak = pick ? pick.speak : rule?.on;
   const tpl = (pick?.tpl || '').trim() || rule?.tpl || '';
@@ -332,7 +331,7 @@ function handleEvent(e) {
   if (why) return noteSkip(why, e.user || '(no name)');
 
   if (e.kind === 'rush' && tier) clog('info', 'rules', `Gift rush is worth ${total} diamonds in all, which reached your "at least ${tier.min}" tier, so that tier's message and sound are used`);
-  if (e.kind === 'gift') clog('info', 'rules', tier ? `Gift "${e.giftName}" is worth ${total}, which reached your "at least ${tier.min}" tier` : gr ? `Gift "${e.giftName}" (worth ${total}) matched your "${gr.name}" row` : `Gift "${e.giftName}" (worth ${total}) has no tier or row of its own, so the general Gifts rule is used`);
+  if (e.kind === 'gift') clog('info', 'rules', gr ? `Gift "${e.giftName}" (worth ${total}) matched your "${gr.name}" row${reached ? `, so that row is used instead of the "at least ${reached.min}" tier` : ''}` : tier ? `Gift "${e.giftName}" is worth ${total}, which reached your "at least ${tier.min}" tier` : `Gift "${e.giftName}" (worth ${total}) has no tier or row of its own, so the general Gifts rule is used`);
   if (e.kind === 'join') {
     joinBatch.push(user);
     joinTimer ??= setTimeout(flushJoins, 4000);
@@ -612,7 +611,7 @@ function renderSounds() {
   renderTiers();
 }
 const TIER_HELP = {
-  tiktok: 'Counts the total diamonds of one gift or one tap streak: 115 Roses (1 diamond each) is 115, and 5 Galaxies (1,000 each) is 5,000. The highest tier reached wins and replaces that gift\'s own row. Use {total} in the message for the diamond count.',
+  tiktok: 'Counts the total diamonds of one gift or one tap streak: 115 Roses (1 diamond each) is 115, and 5 Galaxies (1,000 each) is 5,000. The highest tier reached wins, but only for gifts that have no row of their own under "Sound for a specific gift". A gift with its own row, like Money Gun, always uses that row, however much it is worth. Use {total} in the message for the diamond count.',
   youtube: 'Counts a Super Chat or Super Sticker amount as a plain number in your channel\'s currency (a £5.00 Super Chat is 5). Each Super Chat is its own event, so two £5 Super Chats are not added together. Use {total} in the message for the amount.',
 };
 function tierRow(t, i) {

@@ -120,6 +120,7 @@ The four numbers are in the "Shares and gift rushes" card under Messages. Put 0 
 - **Sound effects.** Under Sound & voice you can add your own mp3, wav, ogg or m4a files (up to 10 MB each) and pick one for each kind of event. The sound plays first, then the spoken line. Five built-in sounds work without any files.
 - **Gifts with their own sound.** Add a row for one specific gift (Rose, Galaxy, Lion and so on) to give it its own sound and message. The gift list fills in as gifts arrive, and the full list loads the first time you connect to a TikTok live.
 - **Big gifts.** Add a tier such as "at least 100 diamonds" to say something special for a bigger gift. On YouTube the number is the Super Chat amount in your currency.
+- **Which one wins.** A gift with its own row always uses that row, however much it is worth (a Money Gun worth 500 gets your Money Gun message, not the "100 plus" one). A gift without a row uses the highest tier its value reaches. Anything else uses the general Gifts message.
 - **Skip** cuts off the line being said. **Mute** silences everything and clears the queue.
 
 ## Your keys and your privacy

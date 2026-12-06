@@ -294,6 +294,9 @@ app.post('/api/config', (req, res) => {
   saveConfig();
   res.json(publicConfig());
 });
+// The page checks this number. Raise it (here and in app.js) whenever the page starts needing newer server code.
+const SERVER_VERSION = 5;
+app.get('/api/version', (req, res) => res.json({ version: SERVER_VERSION }));
 app.get('/api/settings', (req, res) => res.json(loadSettings()));
 app.put('/api/settings', (req, res) => {
   if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Settings must be an object.' });

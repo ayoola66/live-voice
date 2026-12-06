@@ -85,6 +85,7 @@
 </head>
 <body>
 <main>
+  <div id="restartBanner" class="card wide" hidden style="border-color:var(--warn);background:color-mix(in srgb, var(--warn) 14%, var(--card))"><b>Restart needed.</b> This page is newer than the LiveVoice program running behind it, so some buttons will not work right. In the terminal press Ctrl+C, run <code>npm start</code>, then refresh this page.</div>
   <header>
     <h1>LiveVoice</h1>
     <div class="row"><div class="seg small" id="theme" role="group" aria-label="Theme"><button data-t="light">Day</button><button data-t="system">System</button><button data-t="dark">Night</button></div><span id="saveState">Loading settings...</span><button id="saveAll">Save</button><span class="hint" id="queueInfo">Queue: 0</span><button id="skip">Skip</button><button id="mute">Mute</button></div>

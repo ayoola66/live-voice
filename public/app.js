@@ -601,6 +601,11 @@ setPlatform(config.platform);
 showConfig(config);
 fetch('/api/log').then((r) => r.json()).then((l) => l.forEach(addLog));
 
+// If the page is newer than the running server (after an update), say so instead of failing quietly.
+const NEEDS_SERVER_VERSION = 5;
+fetch('/api/version').then((r) => (r.ok ? r.json() : { version: 0 })).catch(() => ({ version: 0 }))
+  .then((v) => { if (v.version < NEEDS_SERVER_VERSION) { $('restartBanner').hidden = false; clog('warn', 'app', 'The server is older than this page. Restart it: Ctrl+C, then npm start.'); } });
+
 const es = new EventSource('/events');
 es.onmessage = (m) => {
   const d = JSON.parse(m.data);

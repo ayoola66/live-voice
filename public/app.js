@@ -40,7 +40,8 @@ function buildSettings(stored) {
   };
   for (const p of Object.keys(KINDS)) {
     const sp = st[p] || {};
-    settings[p] = { rules: Object.fromEntries(Object.entries(KINDS[p]).map(([k, v]) => [k, { on: v.on, tpl: v.tpl, sound: '', ...(sp.rules?.[k] || {}) }])) };
+    // hidden: event types left out of Live activity and the Log. Likes are off by default because they flood.
+    settings[p] = { hidden: Array.isArray(sp.hidden) ? sp.hidden : p === 'tiktok' ? ['like'] : [], rules: Object.fromEntries(Object.entries(KINDS[p]).map(([k, v]) => [k, { on: v.on, tpl: v.tpl, sound: '', ...(sp.rules?.[k] || {}) }])) };
   }
   for (const p of Object.keys(KINDS)) settings[p].tiers = Array.isArray(st[p]?.tiers) ? st[p].tiers : []; // big-gift tiers: { min, sound, speak, tpl }
   settings.tiktok.giftRules = Array.isArray(st.tiktok?.giftRules) ? st.tiktok.giftRules : [];
@@ -297,8 +298,9 @@ function handleEvent(e) {
   else if (nameless && e.kind !== 'gift' && e.kind !== 'subscribe' && C.skipDefaultNames) why = 'person has no real name (like user68465466)';
   else if (e.kind === 'join' && !cooled('join:' + user, 10 * 60 * 1000)) why = 'already welcomed in the last 10 minutes';
   else if (e.kind === 'like' && !cooled('like:' + user, 60 * 1000)) why = 'liked again within a minute';
-  logEvent(e, !why, why);
-  if (why) return noteSkip(why, e.user || '(no name)');
+  if (S.hidden.includes(e.kind)) countHidden(e.platform, e.kind); // switched off in the Show filter: not listed, not logged
+  else logEvent(e, !why, why);
+  if (why) return S.hidden.includes(e.kind) ? undefined : noteSkip(why, e.user || '(no name)');
 
   if (e.kind === 'gift') clog('info', 'rules', tier ? `Gift "${e.giftName}" is worth ${total}, which reached your "at least ${tier.min}" tier` : gr ? `Gift "${e.giftName}" (worth ${total}) matched your "${gr.name}" row` : `Gift "${e.giftName}" (worth ${total}) has no tier or row of its own, so the general Gifts rule is used`);
   if (e.kind === 'join') {
@@ -340,7 +342,7 @@ function setPlatform(p, save = false) {
   document.querySelectorAll('#platform button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
   document.querySelectorAll('[data-for]').forEach((n) => (n.hidden = n.dataset.for !== p));
   document.querySelectorAll('[data-name]').forEach((n) => (n.textContent = PLATFORM_NAME[p]));
-  renderRules(); renderSims(); renderSounds();
+  renderRules(); renderSims(); renderSounds(); renderActivityFilter();
   if (save) post('/api/config', { platform: p }).catch(() => {});
 }
 document.querySelectorAll('#platform button').forEach((b) => (b.onclick = () => setPlatform(b.dataset.p, true)));
@@ -388,6 +390,36 @@ function addBlocked() {
   if (fresh.length) { persist(); clog('info', 'rules', `Blocked word added: ${fresh.map((w) => `"${w}"`).join(', ')}`); }
   renderBlocked();
 }
+// Show filter on the Live activity card: which event types are listed (and logged)
+const hiddenCount = {}, filterButtons = {};
+function filterLabel(k) {
+  const meta = KINDS[platform][k], n = hiddenCount[platform + ':' + k] || 0;
+  return settings[platform].hidden.includes(k) && n ? `${meta.label} · ${n} hidden` : meta.label;
+}
+function renderActivityFilter() {
+  const S = settings[platform];
+  for (const k of Object.keys(filterButtons)) delete filterButtons[k];
+  $('activityFilter').replaceChildren(...Object.keys(KINDS[platform]).map((k) => {
+    const b = el('button', { type: 'button', className: 'fchip', textContent: filterLabel(k) });
+    b.setAttribute('aria-pressed', String(!S.hidden.includes(k)));
+    b.onclick = () => {
+      const i = S.hidden.indexOf(k);
+      if (i >= 0) S.hidden.splice(i, 1);
+      else { S.hidden.push(k); for (const row of [...$('log').children]) if (row.querySelector('.k-' + k)) row.remove(); }
+      b.setAttribute('aria-pressed', String(i >= 0)); b.textContent = filterLabel(k);
+      persist();
+    };
+    filterButtons[k] = b;
+    return b;
+  }));
+}
+let hiddenDirty = false;
+function countHidden(p, k) { hiddenCount[p + ':' + k] = (hiddenCount[p + ':' + k] || 0) + 1; hiddenDirty = true; }
+setInterval(() => { // update the counts in place, so a click is never lost to a redraw
+  if (!hiddenDirty) return; hiddenDirty = false;
+  for (const [k, b] of Object.entries(filterButtons)) b.textContent = filterLabel(k);
+}, 2000);
+
 $('blockedAdd').onclick = addBlocked;
 $('blockedNew').onkeydown = (ev) => { if (ev.key === 'Enter') addBlocked(); };
 renderBlocked();

@@ -296,6 +296,7 @@ function handleEvent(e) {
   if (isBlocked(e.user) || isBlocked(e.text)) why = 'name or message has a blocked word';
   else if (!speak && !sound) why = `"${label}" is turned off`;
   else if (nameless && e.kind !== 'gift' && e.kind !== 'subscribe' && C.skipDefaultNames) why = 'person has no real name (like user68465466)';
+  else if (e.kind === 'chat' && !clean(e.text, 120)) why = 'message has no readable text (emoji only, or empty)';
   else if (e.kind === 'join' && !cooled('join:' + user, 10 * 60 * 1000)) why = 'already welcomed in the last 10 minutes';
   else if (e.kind === 'like' && !cooled('like:' + user, 60 * 1000)) why = 'liked again within a minute';
   if (S.hidden.includes(e.kind)) countHidden(e.platform, e.kind); // switched off in the Show filter: not listed, not logged
@@ -651,7 +652,7 @@ showConfig(config);
 fetch('/api/log').then((r) => r.json()).then((l) => { l.forEach(addLog); initialLogId = maxLogId; });
 
 // If the page is newer than the running server (after an update), say so instead of failing quietly.
-const NEEDS_SERVER_VERSION = 5;
+const NEEDS_SERVER_VERSION = 6;
 fetch('/api/version').then((r) => (r.ok ? r.json() : { version: 0 })).catch(() => ({ version: 0 }))
   .then((v) => { if (v.version < NEEDS_SERVER_VERSION) { $('restartBanner').hidden = false; clog('warn', 'app', 'The server is older than this page. Restart it: Ctrl+C, then npm start.'); } });
 

@@ -91,11 +91,14 @@ const STREAK_FALLBACK_MS = 6000;
 const streaks = new Map(); // key -> { timer, firstAt, last, announced }
 function clearStreaks() { for (const s of streaks.values()) clearTimeout(s.timer); streaks.clear(); }
 function onTikTokGift(d, nameOf) {
-  const giftName = d.giftDetails?.giftName || d.extendedGiftInfo?.name || 'a gift';
+  // The installed TikTok library sends the gift as d.gift (name, diamondCount, type). Older versions used d.giftDetails.
+  const g = d.gift || d.giftDetails || {};
+  const giftName = g.name || g.giftName || d.extendedGiftInfo?.name || 'a gift';
+  if (giftName === 'a gift') log('warn', 'tiktok', `A gift arrived without a name. Fields received: ${Object.keys(d).join(', ')}`);
   const who = nameOf(d) || 'someone';
-  const streakable = d.giftDetails?.giftType === 1;
+  const streakable = (g.type ?? g.giftType) === 1 || g.combo === true;
   const key = `${d.user?.userId || who}:${d.giftId ?? giftName}`;
-  const data = { giftName, count: d.repeatCount || 1, diamonds: d.giftDetails?.diamondCount || 0 };
+  const data = { giftName, count: d.repeatCount || d.comboCount || d.groupCount || 1, diamonds: g.diamondCount || 0 };
   const announce = (why) => {
     const total = data.diamonds * data.count; // value in diamonds: price of one gift x how many were sent
     log('ok', 'tiktok', `Gift: ${who} sent ${data.count} × ${giftName}, worth ${total} diamond${total === 1 ? '' : 's'} (${why})`);
@@ -143,8 +146,13 @@ async function connectTikTok() {
   conn.on(WebcastEvent.MEMBER, (d) => emit('tiktok', 'join', name(d)));
   conn.on(WebcastEvent.FOLLOW, (d) => emit('tiktok', 'follow', name(d)));
   conn.on(WebcastEvent.SHARE, (d) => emit('tiktok', 'share', name(d)));
-  conn.on(WebcastEvent.LIKE, (d) => emit('tiktok', 'like', name(d), { count: d.likeCount }));
-  conn.on(WebcastEvent.CHAT, (d) => emit('tiktok', 'chat', name(d), { text: d.comment }));
+  conn.on(WebcastEvent.LIKE, (d) => emit('tiktok', 'like', name(d), { count: d.count ?? d.likeCount }));
+  let emptyChatWarned = 0;
+  conn.on(WebcastEvent.CHAT, (d) => {
+    const text = d.content ?? d.comment ?? '';  // v3 calls it content, older versions called it comment
+    if (!text && emptyChatWarned++ < 3) log('warn', 'tiktok', `A chat message arrived with no text. Fields received: ${Object.keys(d).join(', ')}`);
+    emit('tiktok', 'chat', name(d), { text });
+  });
   conn.on(WebcastEvent.GIFT, (d) => onTikTokGift(d, name));
   conn.on(WebcastEvent.STREAM_END, () => setStatus('idle', 'tiktok', 'The live has ended'));
   conn.on(ControlEvent.DISCONNECTED, () => {
@@ -295,7 +303,7 @@ app.post('/api/config', (req, res) => {
   res.json(publicConfig());
 });
 // The page checks this number. Raise it (here and in app.js) whenever the page starts needing newer server code.
-const SERVER_VERSION = 5;
+const SERVER_VERSION = 6;
 app.get('/api/version', (req, res) => res.json({ version: SERVER_VERSION }));
 app.get('/api/settings', (req, res) => res.json(loadSettings()));
 app.put('/api/settings', (req, res) => {
@@ -380,7 +388,7 @@ app.post('/api/simulate', (req, res) => {
   const platform = req.body.platform === 'youtube' ? 'youtube' : 'tiktok';
   if (kind === 'gift-streak') {
     // Acts like a real fan tapping Rose three times. noEnd: TikTok never sends the end signal.
-    const gift = (n, end) => ({ user: { nickname: 'Ada', userId: 'sim' }, giftId: 5655, giftDetails: { giftName: String(req.body.giftName || 'Rose'), giftType: 1, diamondCount: 1 }, repeatCount: n, repeatEnd: end });
+    const gift = (n, end) => ({ user: { nickname: 'Ada', userId: 'sim' }, giftId: '5655', gift: { name: String(req.body.giftName || 'Rose'), type: 1, diamondCount: 1 }, repeatCount: n, repeatEnd: end ? 1 : 0 });
     const nameOf = (d) => d.user.nickname;
     [1, 2, 3].forEach((n, i) => setTimeout(() => onTikTokGift(gift(n, false), nameOf), i * 600));
     if (!req.body.noEnd) setTimeout(() => onTikTokGift(gift(3, true), nameOf), 1200 + 3000);

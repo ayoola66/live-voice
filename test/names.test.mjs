@@ -112,3 +112,18 @@ test('speakableName says only ASCII digits (digits of other alphabets are droppe
 test('speakableName gives a one-letter name its own reason', () => {
   for (const s of ['J', 'Ａ', 'Ñ']) assert.deepEqual([speakableName(s).ok, speakableName(s).reason], [false, 'short'], s);
 });
+
+// ---- from the live log: generated names with letters after the digits were welcomed by name
+test('generated TikTok names are not spoken, including ones with letters on the end', () => {
+  for (const s of ['user6981713278446AJ', 'user6475671716641', 'user1233593744282', 'user131276921569', 'User_1234567xyz', 'user 123456AB', 'USER98765432', '7457345']) {
+    const r = speakableName(s);
+    assert.deepEqual([r.ok, r.reason], [false, 'default'], s);
+  }
+});
+
+test('real names that only look a bit like generated ones are still spoken', () => {
+  for (const [s, said] of [['user2024fan', 'user2024fan'], ['username1234567', 'username1234567'], ['user12', 'user12'], ['user123456fans', 'user123456fans'], ['Userbob', 'Userbob'], ['Mike_2024', 'Mike 2024'], ['50 Cent', '50 Cent']]) {
+    const r = speakableName(s);
+    assert.deepEqual([r.ok, r.name], [true, said], s);
+  }
+});

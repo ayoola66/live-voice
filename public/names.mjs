@@ -39,8 +39,9 @@ export function clean(s, max = 200) {
     .replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
-// TikTok gives accounts with no chosen name a name like "user68465466", and some names are only digits.
-const DEFAULT_NAME = /^(user[\s_-]?)?\d{4,}$/i;
+// TikTok gives accounts with no chosen name a name like "user68465466", sometimes with a couple of letters on the end
+// ("user6981713278446AJ"). Names that are only digits count too. A real name like "user2024fan" or "username1234567" does not.
+const DEFAULT_NAME = /^(?:(?:user[\s_-]?)?\d{4,}|user[\s_-]?\d{6,}[a-z]{0,3})$/i;
 
 // The name as the voice should say it.
 //   ok:false means "do not say this name" (reason: empty, default, unreadable).

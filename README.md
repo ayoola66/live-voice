@@ -1,43 +1,170 @@
 # LiveVoice
 
-Speaks out loud when people join, gift, follow or share on your TikTok or YouTube live.
+LiveVoice speaks out loud while you are live on TikTok or YouTube. It says who joined, who gifted, who followed, who shared and what people comment, and it can play a sound first. You hear it all without looking at your phone.
 
-## Run
-1. Install Node.js 20 or newer from https://nodejs.org.
-2. Start it, either way:
-   - **Mac:** double-click `start-mac.command`. (First time only: right-click it, choose Open, then Open again, because macOS checks files from the internet.)
-   - **Windows:** double-click `start-windows.bat`.
-   - **Terminal:** in this folder run `npm install` once, then `npm start`.
-3. The page opens at http://localhost:3000 (use Chrome or Edge). Pick TikTok or YouTube, press Connect.
+It runs on your own computer. You start it, open a page in your browser, press Connect, and keep that page open while you are live.
 
-LiveVoice runs while that window is open. Close the window or press Ctrl+C to stop it. It does not start by itself when you restart your computer.
+## What you need
 
-Everything you set is saved on your computer, in the folder next to `server.js`, so it is still there after a refresh, a restart or a reboot:
-- `config.json`: your usernames, API keys and YouTube check interval.
-- `settings.json`: what to say, sounds, blocked words, voice, theme. TikTok and YouTube each keep their own rows. Changes save by themselves; the Save button at the top forces a save.
-- `sounds/`: your sound files.
-- `livevoice.log`: the same text as the Log card in the app (what worked, what failed).
+- A Mac or a Windows computer.
+- Node.js 20 or newer. It is free (instructions below).
+- Chrome or Edge. The voice and the sounds play inside the page, so this page has to stay open.
+- An internet connection.
+- A TikTok account that goes live, or a YouTube channel that goes live.
+  - TikTok needs no key.
+  - YouTube needs a free API key (instructions below).
 
-## Sharing LiveVoice with others
-Do not zip the folder by hand: `config.json` holds your API keys. Run `npm run pack` instead. It makes `../LiveVoice-share.zip` without your keys, settings, log or sound files (Mac and Linux; it needs the `zip` command). If you share through git, those files are already ignored. Whoever receives it starts with blank accounts and default messages, and fills in their own under Accounts.
+## 1. Get the files
 
-## YouTube API key (one-time)
-1. Go to console.cloud.google.com and create a project.
-2. Enable "YouTube Data API v3".
-3. Credentials > Create credentials > API key.
-4. Pick YouTube at the top, paste it under Accounts and click out of the box (it saves by itself).
+Either of these works.
+
+- **Download:** on this GitHub page press the green **Code** button, then **Download ZIP**, then unzip it somewhere you will find again, such as your Documents folder.
+- **Git:** `git clone https://github.com/ayoola66/live-voice.git`
+
+## 2. Install Node.js (once)
+
+1. Go to https://nodejs.org and download the version marked **LTS**.
+2. Run the installer and accept the defaults.
+3. Open a new Terminal (Mac) or Command Prompt (Windows) and type `node -v`. It should print `v20` or higher.
+
+## 3. Start LiveVoice
+
+### On a Mac
+
+Double-click `start-mac.command`.
+
+- **First time only.** macOS may say it cannot open the file because it came from the internet. Right-click the file, choose **Open**, then press **Open** again. If that does not offer it, go to System Settings, Privacy & Security, scroll down, and press **Open Anyway**.
+- If double-clicking does nothing or opens a text editor, open Terminal, type `cd ` (with a space), drag the LiveVoice folder into the window, press Enter, then type `chmod +x start-mac.command` and press Enter. Double-click the file again.
+
+### On Windows
+
+Double-click `start-windows.bat`.
+
+- If Windows shows "Windows protected your PC", press **More info**, then **Run anyway**.
+
+### What happens next (Mac and Windows)
+
+The first run installs what LiveVoice needs. That takes about a minute and needs internet. Then your browser opens http://localhost:3000. If it does not open, type that address into Chrome or Edge yourself.
+
+A black window stays open while LiveVoice runs. Close it, or press Ctrl+C in it, to stop LiveVoice. It does not start by itself when you restart your computer.
+
+### From the terminal (Mac, Windows or Linux)
+
+Open a terminal in the LiveVoice folder and run:
+
+```
+npm install
+npm start
+```
+
+Then open http://localhost:3000.
+
+## 4. First use, in about five minutes
+
+1. Click anywhere on the page once. Browsers block sound until you click.
+2. Open **Accounts**.
+   - TikTok: type your username without the @.
+   - YouTube: type your handle, and paste your API key (see the YouTube section).
+3. Use the **TikTok / YouTube** switch at the top to pick the platform you are about to use.
+4. Open **Live** and press the Test buttons (Join, Gift, Share and so on). They go through your real messages and sounds, so you hear exactly what a live will sound like. You do not need to be live for this.
+5. Open **Sound & voice** to pick a voice, speed and volume.
+6. **Go live on TikTok or YouTube first**, then press **Connect**. You should hear "Voice is on" and then "Connected ... Listening now".
+7. Keep the LiveVoice page open in its tab for the whole live. If you close the tab, the voice stops.
 
 ## TikTok
-No key needed. You must already be live before pressing Connect.
-If you see a rate-limit message, add a free Euler Stream API key under Accounts.
 
-## Free natural voice (Kokoro)
-Kokoro is the default voice. Under Voice you can switch to the plain browser voice. It runs on your computer, costs nothing and needs no key.
-The first spoken line is slow because the voice model (about 90 MB) downloads once.
-If Kokoro fails for any reason, the app falls back to the browser voice and shows why.
+- You must already be live when you press Connect. If you see "is not live right now", go live and try again.
+- LiveVoice follows the live room of the username you typed. If you are a guest in someone else's live, type the host's username to hear that room.
+- No key is needed. If you see a rate-limit message, add a free **Euler Stream** key under Accounts. Euler Stream is the service that lets the connection work. Sign up free at https://www.eulerstream.com and copy your key from the dashboard.
+- The TikTok connection is unofficial. TikTok can change things at any time and that can break it until the connector library is updated.
 
-## Sound effects
-Under Sound effects you can add your own mp3, wav, ogg or m4a files (up to 10 MB each). They are saved in the `sounds` folder.
-Pick a sound for each kind of event, or add a row for one specific gift (Rose, Galaxy, Lion and so on). That row can play its own sound, say its own message, or both.
-The sound plays first, then the spoken line. Five built-in sounds work without any files.
-The full TikTok gift list loads into the gift picker the first time you connect to a TikTok live. You can also type any gift name.
+## YouTube
+
+1. Go to https://console.cloud.google.com and create a project (any name).
+2. Open https://console.cloud.google.com/apis/library/youtube.googleapis.com and press **Enable** for YouTube Data API v3.
+3. Open https://console.cloud.google.com/apis/credentials, press **Create credentials**, then **API key**, and copy it.
+4. In LiveVoice pick **YouTube** at the top, open **Accounts**, paste the key, and type your handle. It saves by itself when you click out of the box.
+5. Go live, then press Connect. LiveVoice finds your live by your handle.
+
+What YouTube reports: chat messages, Super Chats and Super Stickers, new members and gifted memberships. It does not report joins, likes, shares or who subscribes. LiveVoice watches your subscriber count instead and announces a new subscriber without a name, usually within a minute.
+
+The free YouTube quota is 10,000 units a day and it resets at midnight Pacific time. LiveVoice checks the chat every few seconds (set under Accounts). A longer interval lets you stay live for more hours a day. The page shows the estimate.
+
+## Messages
+
+Under **Messages** you set what is said for each kind of event. You can use `{user}`, `{gift}`, `{count}`, `{text}`, and on TikTok also `{total}` (diamonds), `{recipients}` and `{shares}`. Joins are grouped ("Ada, Sam and 3 others"). On TikTok, **Chat** and **Likes** start switched off (likes because there are so many). Switch Chat on here if you want comments read out. On YouTube, Chat starts on.
+
+**Reading order.** Gifts first, then comments that @ you, then other comments, follows, shares, likes, and joins last. Nothing is cut off while it is being said. A line that waits more than 2 minutes behind more important ones is dropped as too old.
+
+**Skip nameless people.** Names like `user68465466`, emoji-only names and names in letters the voice cannot say (such as Arabic or Chinese) are not read. A gift from them is still thanked, as "friend".
+
+**Fancy names.** Names written in fancy fonts, like 𝓔𝓵𝓵𝓪, Ｅｌｌａ or ⓔⓛⓛⓐ, are turned back into plain letters and read as "Ella". The Log tab shows what was converted.
+
+**Skip repeated comments.** The same person sending the same comment again within 10 minutes is read once.
+
+**Blocked words.** A name or message containing one of your blocked words is not read. Fancy-font spellings are caught too.
+
+### Shares and gift rushes (TikTok)
+
+- **Power share.** A fan can hold your face on the screen and send the live to dozens of followers in a row. LiveVoice waits until that person has stopped for 5 seconds, then thanks them once. 10 or more shares in one go use the "Power shares" message. Fewer use the "Shares" message.
+- **Gift rush.** One person sends gifts to you and to guests in the boxes. LiveVoice holds each gift for 3 seconds. If the gifts went to 3 or more different people, you hear one "elevating the house" message instead of one thank-you per gift. Fewer than 3 people: each gift is thanked as usual.
+- **Gift before comment.** If someone comments while their own gift is still waiting, the gift is thanked first and the comment is read right after. A comment is never held longer than 20 seconds.
+
+The four numbers are in the "Shares and gift rushes" card under Messages. Put 0 in a box to switch that part off. Changes apply straight away.
+
+## Sound and voice
+
+- **Voice.** The default is Kokoro, a free natural voice that runs on your computer. The first spoken line is slow because it downloads the voice model once (about 90 MB). After that it works offline. If Kokoro cannot load, LiveVoice uses your browser's voice and the Log tab says why. You can also pick the browser voice yourself.
+- **Sound effects.** Under Sound & voice you can add your own mp3, wav, ogg or m4a files (up to 10 MB each) and pick one for each kind of event. The sound plays first, then the spoken line. Five built-in sounds work without any files.
+- **Gifts with their own sound.** Add a row for one specific gift (Rose, Galaxy, Lion and so on) to give it its own sound and message. The gift list fills in as gifts arrive, and the full list loads the first time you connect to a TikTok live.
+- **Big gifts.** Add a tier such as "at least 100 diamonds" to say something special for a bigger gift. On YouTube the number is the Super Chat amount in your currency.
+- **Skip** cuts off the line being said. **Mute** silences everything and clears the queue.
+
+## Your keys and your privacy
+
+- Your keys are saved only in `config.json` on your computer. LiveVoice never uploads them, and `config.json` is excluded from git, so it is never part of this repository.
+- Your YouTube key is sent to Google and your Euler Stream key is sent to Euler Stream, because that is what they are for. Nothing is sent to the author of LiveVoice.
+- LiveVoice does use the internet. It connects to TikTok or YouTube, TikTok connections are signed through Euler Stream, and the Kokoro voice model downloads once from Hugging Face.
+- Do not share your own folder by zipping it, because it holds your keys. Run `npm run pack` instead (Mac and Linux). It makes `../LiveVoice-share.zip` without your keys, settings, log or sounds. Sharing through git is already safe for the same reason.
+
+## Where things are saved
+
+Everything is in the LiveVoice folder, next to `server.js`, so it survives a refresh, a restart and a reboot.
+
+| File | What it holds |
+| --- | --- |
+| `config.json` | usernames, API keys, YouTube check interval |
+| `settings.json` | messages, sounds, blocked words, voice, theme, waiting times. TikTok and YouTube each keep their own. |
+| `sounds/` | your sound files |
+| `livevoice.log` | the same text as the Log tab |
+
+To move to another computer, copy `config.json` and `settings.json` across. To start clean, delete them.
+
+## Updating
+
+Download the new ZIP or run `git pull`, then run `npm install` once in the folder. The double-click files only install the first time, so skipping that step can leave new parts missing. Then start LiveVoice again. Keep your own `config.json` and `settings.json` if you replaced the folder.
+
+## Problems
+
+| What you see | What to do |
+| --- | --- |
+| "is not live right now" | Go live first, then press Connect. Check the username under Accounts. |
+| "Rate limited" | Wait a few minutes, or add a free Euler Stream key under Accounts. |
+| No sound | Click anywhere on the page once. Check the browser tab is not muted, the computer volume, and the volume under Sound & voice. |
+| "Node.js is not installed" | Install Node.js (step 2), close the window and start again. |
+| The install fails | Check your internet connection and start again. |
+| Mac will not open the file | Right-click the file, choose Open (see step 3). |
+| Windows blocks the file | More info, then Run anyway. |
+| "The server is older than this page" | Close LiveVoice and start it again. |
+| Port 3000 is already in use | Mac or Linux: `PORT=3001 npm start`. Windows: `set PORT=3001` and then `npm start`. Then open http://localhost:3001 yourself. |
+| Something else | Open the **Log** tab, press **Copy log**, and send it when you ask for help. |
+
+## For developers
+
+- `server.js` is the server (connections, settings, voice engine). `public/` is the page. `lib/flow.js` holds the waiting and grouping rules for shares, gifts and comments, and `public/names.mjs` cleans names.
+- `npm test` runs the tests (about 20 seconds). They start a second copy of the server in a temporary folder on a spare port, so your own settings, keys and log are never touched.
+- The Test buttons on the Live tab send realistic events through the same rules, which is the quickest way to try a change.
+
+## Notes
+
+LiveVoice is an independent tool. It is not made by or connected to TikTok, YouTube, Google or Euler Stream. Follow each platform's rules on your own live.

@@ -21,6 +21,7 @@ const KINDS = {
     chat:   { label: 'Chat',        sim: 'Chat',       on: true, tpl: '{user} says {text}' },
     gift:   { label: 'Super Chats', sim: 'Super Chat', on: true, tpl: 'Thank you {user} for {count} {gift}' },
     follow: { label: 'New members', sim: 'New member', on: true, tpl: 'Welcome new member {user}, thank you' },
+    subscribe: { label: 'Subscribers', sim: 'Subscribe', on: true, tpl: 'Someone just subscribed. Thank you!' },
   },
 };
 
@@ -32,7 +33,7 @@ function buildSettings(stored) {
       sfxVol: c.sfxVol ?? 0.8,
       // blockedWords is a list; older saves kept one comma-separated string called blocked
       blockedWords: Array.isArray(c.blockedWords) ? c.blockedWords : String(c.blocked || '').split(',').map((w) => w.trim()).filter(Boolean),
-      engine: c.engine || 'browser', voice: c.voice || '',
+      engine: c.engine || 'kokoro', voice: c.voice || '',
       kokoroVoice: c.kokoroVoice || 'af_heart', rate: c.rate ?? 1, vol: c.vol ?? 1,
       skipDefaultNames: c.skipDefaultNames ?? true, theme: c.theme || '',
     },
@@ -285,7 +286,7 @@ function handleEvent(e) {
   let why = '';
   if (isBlocked(e.user) || isBlocked(e.text)) why = 'name or message has a blocked word';
   else if (!speak && !sound) why = `"${label}" is turned off`;
-  else if (nameless && e.kind !== 'gift' && C.skipDefaultNames) why = 'person has no real name (like user68465466)';
+  else if (nameless && e.kind !== 'gift' && e.kind !== 'subscribe' && C.skipDefaultNames) why = 'person has no real name (like user68465466)';
   else if (e.kind === 'join' && !cooled('join:' + user, 10 * 60 * 1000)) why = 'already welcomed in the last 10 minutes';
   else if (e.kind === 'like' && !cooled('like:' + user, 60 * 1000)) why = 'liked again within a minute';
   logEvent(e, !why, why);
@@ -316,7 +317,7 @@ function logEvent(e, spoken, why) {
   const row = el('div', { className: spoken ? '' : 'muted', title: why || '' });
   const who = e.user || 'someone';
   const detail = e.kind === 'gift' ? `sent ${e.count > 1 ? e.count + ' × ' : ''}${e.giftName}`
-    : e.kind === 'chat' ? `: ${e.text}` : e.kind === 'like' ? `liked × ${e.count || 1}` : e.kind === 'join' ? 'joined' : e.kind === 'share' ? 'shared' : e.platform === 'youtube' ? 'became a member' : 'followed';
+    : e.kind === 'chat' ? `: ${e.text}` : e.kind === 'like' ? `liked × ${e.count || 1}` : e.kind === 'join' ? 'joined' : e.kind === 'share' ? 'shared' : e.kind === 'subscribe' ? 'subscribed' : e.platform === 'youtube' ? 'became a member' : 'followed';
   row.append(el('span', { className: 'k', textContent: e.kind }), `${who} ${detail}`);
   $('log').prepend(row);
   while ($('log').children.length > 200) $('log').lastChild.remove();
@@ -326,6 +327,8 @@ function logEvent(e, spoken, why) {
 let platform = 'tiktok';
 function setPlatform(p, save = false) {
   platform = p;
+  document.documentElement.dataset.platform = p;
+  localStorage.setItem('livevoice-platform', p);
   document.querySelectorAll('#platform button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
   document.querySelectorAll('[data-for]').forEach((n) => (n.hidden = n.dataset.for !== p));
   document.querySelectorAll('[data-name]').forEach((n) => (n.textContent = PLATFORM_NAME[p]));

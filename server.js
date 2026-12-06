@@ -206,6 +206,15 @@ async function connectYouTube() {
     let first = true; // first page is chat history: skip it
     let polls = 0, seen = 0, history = 0;
     let lastLogged = 0;
+    // YouTube does not report subscribers in chat, so watch the channel's subscriber count (1 quota unit per check).
+    let subs = null, lastSubCheck = Date.now(), subsWarned = false;
+    const readSubs = async () => {
+      const st = (await yt('channels', { part: 'statistics', id: channelId })).items?.[0]?.statistics;
+      if (!st || st.hiddenSubscriberCount) { if (!subsWarned) log('warn', 'youtube', 'This channel hides its subscriber count, so subscribe announcements are not possible.'); subsWarned = true; return null; }
+      return Number(st.subscriberCount);
+    };
+    try { subs = await readSubs(); if (subs !== null) log('info', 'youtube', `Watching subscriber count (now ${subs}) to announce new subscribers.`); }
+    catch (err) { log('warn', 'youtube', `Could not read the subscriber count: ${err.message}`); }
     while (!session.stop) {
       const params = { part: 'snippet,authorDetails', liveChatId, maxResults: 200 };
       if (pageToken) params.pageToken = pageToken;
@@ -221,6 +230,14 @@ async function connectYouTube() {
       const wait = Math.max(page.pollingIntervalMillis || 0, config.youtubePollSeconds * 1000);
       // Heartbeat: proves the connection is alive even when the chat is quiet.
       push('pulse', { platform: 'youtube', polls, seen, history, waitMs: wait, at: Date.now() });
+      if (subs !== null && Date.now() - lastSubCheck >= 30000) {
+        lastSubCheck = Date.now();
+        try {
+          const now = await readSubs();
+          if (now !== null && now > subs) { log('ok', 'youtube', `Subscriber count went from ${subs} to ${now}`); emit('youtube', 'subscribe', '', { count: now - subs }); }
+          if (now !== null) subs = now;
+        } catch (err) { log('warn', 'youtube', `Subscriber count check failed: ${err.message}`); }
+      }
       await new Promise((r) => setTimeout(r, wait));
     }
   } catch (err) {
@@ -369,9 +386,17 @@ app.post('/api/simulate', (req, res) => {
   const extra = kind === 'gift' ? gifts
     : kind === 'chat' ? { text: 'Hello coach, great stream!' }
     : kind === 'like' ? { count: 15 } : {};
-  emit(platform, kind, user, extra);
+  emit(platform, kind, kind === 'subscribe' ? '' : user, kind === 'subscribe' ? { count: 1 } : extra); // subscribers have no name
   res.json({ ok: true });
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, '127.0.0.1', () => console.log(`LiveVoice running: open http://localhost:${PORT}`));
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`LiveVoice running: open http://localhost:${PORT}`);
+  // Kokoro is the default voice: load it now so the first spoken line is not slow (first run downloads about 90 MB).
+  if ((loadSettings()?.common?.engine ?? 'kokoro') === 'kokoro') {
+    log('info', 'voice', 'Loading the Kokoro voice (the first time it downloads about 90 MB)...');
+    loadKokoro().then(() => log('ok', 'voice', 'Kokoro voice is ready'))
+      .catch((err) => log('warn', 'voice', `Kokoro voice could not load, the browser voice will be used: ${err?.cause?.message || err?.message || err}`));
+  }
+});

@@ -4,11 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LiveVoice</title>
-<script>document.documentElement.dataset.theme = localStorage.getItem("livevoice-theme") || "light";</script>
+<script>document.documentElement.dataset.theme = localStorage.getItem("livevoice-theme") || "light"; document.documentElement.dataset.platform = localStorage.getItem("livevoice-platform") || "tiktok";</script>
 <style>
   :root, :root[data-theme="dark"] { color-scheme:dark; --bg:#11131a; --card:#1b1f2a; --line:#2c3242; --text:#eef0f6; --dim:#9aa3b8; --accent:#7c5cff; --on-accent:#fff; --ok:#2ecc8f; --bad:#ff5d6c; --warn:#f5b942; --btn:#262b3a; --panel:#232838; --field:#12151d; }
   :root[data-theme="light"] { color-scheme:light; --bg:#f4f6fb; --card:#ffffff; --line:#d9deea; --text:#1a1e2b; --dim:#5b6479; --accent:#6a4cf0; --on-accent:#fff; --ok:#1a9d6b; --bad:#d93a4b; --warn:#b97a00; --btn:#eef1f8; --panel:#eef1f8; --field:#ffffff; }
   @media (prefers-color-scheme: light) { :root[data-theme="system"] { color-scheme:light; --bg:#f4f6fb; --card:#ffffff; --line:#d9deea; --text:#1a1e2b; --dim:#5b6479; --accent:#6a4cf0; --ok:#1a9d6b; --bad:#d93a4b; --warn:#b97a00; --btn:#eef1f8; --panel:#eef1f8; --field:#ffffff; } }
+  /* Brand colours follow the platform: TikTok = black with cyan and pink, YouTube = red. */
+  :root[data-platform="tiktok"] { --accent:#111111; --on-accent:#ffffff; --brand-a:#25f4ee; --brand-b:#fe2c55; }
+  :root[data-platform="tiktok"][data-theme="dark"] { --accent:#ffffff; --on-accent:#000000; }
+  @media (prefers-color-scheme: dark) { :root[data-platform="tiktok"][data-theme="system"] { --accent:#ffffff; --on-accent:#000000; } }
+  :root[data-platform="youtube"] { --accent:#e5261f; --on-accent:#ffffff; --brand-a:#ff0000; --brand-b:#e5261f; }
+  :root[data-platform="youtube"][data-theme="dark"] { --accent:#ff3b30; }
+  body::before { content:""; position:fixed; inset:0 0 auto 0; height:5px; background:linear-gradient(90deg, var(--brand-a), var(--brand-b)); z-index:10; }
+  .card { box-shadow: inset 0 3px 0 var(--brand-b); }
+  input[type=range], input[type=checkbox] { accent-color: var(--accent); }
   * { box-sizing: border-box; }
   body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
   main { max-width: 980px; margin: 0 auto; padding: 20px; display:grid; gap:16px; grid-template-columns: 1fr 1fr; }
@@ -66,7 +75,7 @@
   .chip button { border:0; background:transparent; padding:0 6px; font-size:16px; line-height:1; color:var(--dim); }
   .chip button:hover { color:var(--bad); }
   #saveState { font-size:13px; color:var(--dim); } #saveState.bad { color:var(--bad); font-weight:600; }
-  .platTag { color:var(--accent); font-weight:700; }
+  .platTag { color:var(--brand-b); font-weight:700; }
   h3 { font-size:14px; margin:18px 0 8px; }
   @media (max-width: 760px) { main { grid-template-columns: 1fr; } .grow { grid-template-columns: 1fr 1fr; } }
 </style>
@@ -88,7 +97,7 @@
     <div id="status">
       <span id="statusMsg">Not connected</span>
       <div id="liveLine" class="hint" hidden></div>
-      <div id="ytNote" class="hint" hidden>YouTube does not tell apps when someone joins or subscribes. It only reports chat messages, Super Chats and new members. To test, send a chat message from your other account.</div>
+      <div id="ytNote" class="hint" hidden>YouTube does not say who joins or subscribes. LiveVoice watches your subscriber count instead and announces a new subscriber without a name, usually within a minute. To test chat, send a message from your other account.</div>
       <div id="statusActions" hidden></div>
     </div>
   </section>
@@ -97,7 +106,7 @@
     <h2>What to say on <span class="platTag" data-name></span></h2>
     <div id="rules"></div>
     <div class="hint">Use {user}, {gift}, {count}, {text}.<span data-for="tiktok"> Joins are grouped ("Ada, Sam and 3 others").</span></div>
-    <div class="hint" data-for="youtube">YouTube only reports chat messages, Super Chats and Stickers, new members and gifted memberships. It has no joins, likes, shares or follows.</div>
+    <div class="hint" data-for="youtube">YouTube reports chat messages, Super Chats and Stickers, new members and gifted memberships. It does not report who subscribes, so Subscribers is detected from your subscriber count, without a name, and can lag by a minute or more. There are no joins, likes or shares.</div>
     <label class="chk" style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="skipDefault"> Skip nameless people (names like user68465466, or emoji only)</label>
     <div class="hint">Gifts from nameless people are still thanked, as "friend".</div>
     <label>Blocked words. Names or messages containing any of these are not read aloud.</label>

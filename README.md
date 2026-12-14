@@ -1,17 +1,54 @@
 # LiveVoice
 
-LiveVoice speaks out loud while you are live on TikTok or YouTube. It says who joined, who gifted, who followed, who shared and what people comment, and it can play a sound first. You hear it all without looking at your phone.
+**LiveVoice speaks your TikTok or YouTube live out loud.** It says who joined, who gifted, who followed and what people comment, so you can look at your viewers instead of your phone. It is free.
 
-It runs on your own computer. You start it, open a page in your browser, press Connect, and keep that page open while you are live.
+> ## Computer software: Mac or Windows only
+>
+> LiveVoice runs on a **Mac or a Windows computer**. It is **not an app for phones or tablets** and it will not run on them. Your live can come from your phone, but LiveVoice itself has to run on a computer next to you. A phone and tablet version may come later, and that is not promised.
+
+## Watch the three videos first
+
+**Please watch these before you start.** They show every step on screen, so you know exactly how to use LiveVoice. Together they take about two minutes. Watch them in order.
+
+| | |
+|---|---|
+| [![Step 1: get your free Euler key](docs/videos/1-get-euler-key.png)](https://youtu.be/REPLACE_VIDEO_1) | **1. Get your free Euler key** (50 s)<br>Sign up with Euler Stream and copy your key. The key is optional, but it helps if TikTok says you are rate limited. |
+| [![Step 2: paste your key into LiveVoice](docs/videos/2-paste-key.png)](https://youtu.be/REPLACE_VIDEO_2) | **2. Paste your key into LiveVoice** (28 s)<br>One box on the Accounts tab. It saves by itself and stays on your computer. |
+| [![Step 3: first test, then go live](docs/videos/3-first-test.png)](https://youtu.be/REPLACE_VIDEO_3) | **3. First test, then go live** (39 s)<br>Type your username, press a test gift, hear it, then press Connect once you are live. |
+
+The videos start after LiveVoice is on your computer. The next part shows how to get it there.
+
+## Get LiveVoice onto your computer
+
+1. Press the green **Code** button at the top of this page, then **Download ZIP**.
+2. Unzip it somewhere you will find again, such as your Documents folder.
+3. Install **Node.js** (the free version marked **LTS**) from https://nodejs.org, and accept the defaults.
+4. On a Mac double-click `start-mac.command`. On Windows double-click `start-windows.bat`.
+5. Your browser opens LiveVoice at http://localhost:3000. Now follow the videos above.
+
+Full step-by-step help, including what to do if your computer blocks the file the first time, is in the sections further down.
+
+## Free, and how to say thanks
+
+LiveVoice is free. If it helps your lives, a tip keeps it working when TikTok changes things. It unlocks nothing and nobody is nagged.
+
+- [Buy me a coffee on Ko-fi](https://ko-fi.com/coachaog)
+- [Sponsor on GitHub](https://github.com/sponsors/ayoola66)
+
+## Please know
+
+- LiveVoice is an independent tool. It is not made by or connected to TikTok, YouTube, Google or Euler Stream.
+- The TikTok connection is unofficial. TikTok can change things at any time, and that can break it until the connector library is updated. Follow each platform's rules on your own live.
+- Your keys and settings stay on your computer.
 
 ## What you need
 
-- A Mac or a Windows computer.
+- A Mac or a Windows computer. Phones and tablets cannot run LiveVoice.
 - Node.js 20 or newer. It is free (instructions below).
 - Chrome or Edge. The voice and the sounds play inside the page, so this page has to stay open.
 - An internet connection.
 - A TikTok account that goes live, or a YouTube channel that goes live.
-  - TikTok needs no key.
+  - TikTok works without a key. A free Euler Stream key is optional: add one if TikTok connections fail with a rate-limit message (videos 1 and 2).
   - YouTube needs a free API key (instructions below).
 
 ## 1. Get the files

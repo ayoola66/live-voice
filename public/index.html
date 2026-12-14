@@ -94,6 +94,17 @@
   .sitefoot { margin-top:40px; padding:18px 0 4px; border-top:1px solid var(--line); text-align:center; }
   .sitefoot .credit { font-size:13px; }
   .sitefoot .heart { width:14px; height:14px; }
+  .support { display:flex; align-items:center; gap:8px; }
+  .support a.btn { min-height:34px; padding:0 12px; font-size:14px; font-weight:600; border-radius:999px; }
+  .support a.btn svg { width:16px; height:16px; flex:none; }
+  .support .kofi { background:#FF5E5B; color:#fff; }
+  .support .spons { background:var(--surface); color:var(--text); border-color:var(--line); }
+  .support .spons svg { fill:#DB61A2; }
+  .support a.btn:hover { filter:brightness(1.07); }
+  .support a.btn:focus-visible { outline:2px solid var(--brand-t); outline-offset:2px; }
+  .sitefoot .support { justify-content:center; margin-bottom:10px; }
+  .sitefoot .thanks { font-size:13px; color:var(--dim); margin:0 0 10px; }
+  @media (max-width:520px) { .support a.btn .lbl-long { display:none; } }
   #saveState { font-size:13px; color:var(--dim); } #saveState.bad { color:var(--bad); font-weight:600; }
   .shell { display:grid; grid-template-columns:216px minmax(0,1fr); max-width:1200px; margin:0 auto; }
   .nav { position:sticky; top:62px; align-self:start; display:flex; flex-direction:column; gap:2px; padding:8px 12px 20px 20px; }
@@ -213,6 +224,10 @@
     <div class="credit" aria-label="Made by coachAOG with love">Made by coachAOG with <svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><use href="#heartIcon"/></svg></div>
   </div>
   <div class="spacer"></div>
+  <div class="support" aria-label="Support LiveVoice">
+    <a class="btn kofi" href="https://ko-fi.com/coachaog" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8zm13 1.5h1.5a2.5 2.5 0 0 1 0 5H17V13h1.5a1 1 0 0 0 0-2H17V9.5zM7 3.5c0 1 1 1.2 1 2.2M10.5 3.5c0 1 1 1.2 1 2.2M14 3.5c0 1 1 1.2 1 2.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill-rule="evenodd"/></svg><span>Buy me a coffee</span></a>
+    <a class="btn spons" href="https://github.com/sponsors/ayoola66" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#heartIcon"/></svg><span>Sponsor<span class="lbl-long"> on GitHub</span></span></a>
+  </div>
   <span id="saveState">Loading settings...</span>
   <button id="saveAll" class="small">Save</button>
   <div class="seg" id="theme" role="group" aria-label="Appearance"><button data-t="light">Day</button><button data-t="system">System</button><button data-t="dark">Night</button></div>
@@ -394,6 +409,11 @@
     </section>
 
     <footer class="sitefoot">
+      <p class="thanks">LiveVoice is free. If it helps your lives, a tip keeps it working when TikTok changes things. It unlocks nothing.</p>
+      <div class="support">
+        <a class="btn kofi" href="https://ko-fi.com/coachaog" target="_blank" rel="noopener noreferrer"><span>Buy me a coffee</span></a>
+        <a class="btn spons" href="https://github.com/sponsors/ayoola66" target="_blank" rel="noopener noreferrer"><span>Sponsor on GitHub</span></a>
+      </div>
       <div class="credit" aria-label="Made by coachAOG with love">Made by coachAOG with <svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><use href="#heartIcon"/></svg></div>
     </footer>
   </main>

@@ -23,14 +23,14 @@ async function until(fn, ms, what) { const end = Date.now() + ms; while (Date.no
 const reset = async (bursts) => { await putSettings(settings(bursts)); await sleep(50); events.length = 0; };
 
 test.before(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'livevoice-test-'));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streamsay-test-'));
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settings({ shareWaitSec: 0.4, powerShareAt: 10, giftGatherSec: 0.5, rushRecipients: 3 })));
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(port), LIVEVOICE_DATA_DIR: dir } });
+  server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STREAMSAY_DATA_DIR: dir } });
   let out = '';
   server.stdout.on('data', (d) => { out += d; }); server.stderr.on('data', (d) => { out += d; });
-  await until(() => /LiveVoice running/.test(out), 10000, 'the server to start');
+  await until(() => /StreamSay running/.test(out), 10000, 'the server to start');
   abort = new AbortController();
   const res = await fetch(base + '/events', { signal: abort.signal });
   (async () => { // read the event stream the way the page does
@@ -112,11 +112,11 @@ test('other Test buttons still work as before (chat, join, follow, like, gift wi
 });
 
 // The test server must keep its files in the temporary folder. (Comparing your real files before and after would be
-// wrong: if you are running LiveVoice yourself, your own live changes them while the tests run.)
+// wrong: if you are running StreamSay yourself, your own live changes them while the tests run.)
 test('the test server wrote its log and settings in the temporary folder, not next to server.js', async () => {
   await post('/api/log', { level: 'info', src: 'test', msg: 'where does this go' });
-  assert.ok(fs.existsSync(path.join(dir, 'livevoice.log')), 'log is in the temp folder');
-  assert.match(fs.readFileSync(path.join(dir, 'livevoice.log'), 'utf8'), /where does this go/);
+  assert.ok(fs.existsSync(path.join(dir, 'streamsay.log')), 'log is in the temp folder');
+  assert.match(fs.readFileSync(path.join(dir, 'streamsay.log'), 'utf8'), /where does this go/);
   await putSettings(settings({ shareWaitSec: 5 }));
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).tiktok.bursts.shareWaitSec, 5);
   assert.ok(dir.startsWith(os.tmpdir()) && dir !== ROOT);

@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 const el =(tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
 
-// Everything that happens is written to the Log card (and to livevoice.log on disk) through the server.
+// Everything that happens is written to the Log card (and to streamsay.log on disk) through the server.
 const clog = (level, src, msg) => { fetch('/api/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ level, src, msg }) }).catch(() => {}); };
 
 // ---------- what each platform can do ----------
@@ -133,7 +133,7 @@ $('logClear').onclick = () => fetch('/api/log', { method: 'DELETE' });
 $('logCopy').onclick = async () => {
   const text = logEntries.map((e) => `${new Date(e.t).toISOString()} [${e.level}] ${e.src}: ${e.msg}`).join('\n');
   try { await navigator.clipboard.writeText(text); $('logNote').textContent = `Copied ${logEntries.length} lines.`; }
-  catch { $('logNote').textContent = 'Could not copy. The same text is in livevoice.log next to server.js.'; }
+  catch { $('logNote').textContent = 'Could not copy. The same text is in streamsay.log next to server.js.'; }
 };
 // Skips are counted and summarised every 15 seconds, so a busy live does not bury the log.
 const skips = new Map();

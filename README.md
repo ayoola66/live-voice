@@ -1,49 +1,51 @@
-# LiveVoice
+# StreamSay
 
-**LiveVoice speaks your TikTok or YouTube live out loud.** It says who joined, who gifted, who followed and what people comment, so you can look at your viewers instead of your phone. It is free.
+**StreamSay speaks your TikTok or YouTube live out loud.** It says who joined, who gifted, who followed and what people comment, so you can look at your viewers instead of your phone. It is free.
+
+*StreamSay was called LiveVoice until December 2026. If you find the old name in a video or a link, it is the same program.*
 
 > ## Computer software: Mac or Windows only
 >
-> LiveVoice runs on a **Mac or a Windows computer**. It is **not an app for phones or tablets** and it will not run on them. Your live can come from your phone, but LiveVoice itself has to run on a computer next to you. A phone and tablet version may come later, and that is not promised.
+> StreamSay runs on a **Mac or a Windows computer**. It is **not an app for phones or tablets** and it will not run on them. Your live can come from your phone, but StreamSay itself has to run on a computer next to you. A phone and tablet version may come later, and that is not promised.
 
 ## Watch the three videos first
 
-**Please watch these before you start.** They show every step on screen, so you know exactly how to use LiveVoice. Together they take about two minutes. Watch them in order.
+**Please watch these before you start.** They show every step on screen, so you know exactly how to use StreamSay. Together they take about two minutes. Watch them in order.
 
 | | |
 |---|---|
 | [![Step 1: get your free Euler key](docs/videos/1-get-euler-key.png)](https://youtu.be/3pxCYWj2dO4) | **1. Get your free Euler key** (50 s)<br>Sign up with Euler Stream and copy your key. The key is optional, but it helps if TikTok says you are rate limited. |
-| [![Step 2: paste your key into LiveVoice](docs/videos/2-paste-key.png)](https://youtu.be/f0YFHdmRVcE) | **2. Paste your key into LiveVoice** (28 s)<br>One box on the Accounts tab. It saves by itself and stays on your computer. |
+| [![Step 2: paste your key into StreamSay](docs/videos/2-paste-key.png)](https://youtu.be/f0YFHdmRVcE) | **2. Paste your key into StreamSay** (28 s)<br>One box on the Accounts tab. It saves by itself and stays on your computer. |
 | [![Step 3: first test, then go live](docs/videos/3-first-test.png)](https://youtu.be/ucaQnKVyOYI) | **3. First test, then go live** (39 s)<br>Type your username, press a test gift, hear it, then press Connect once you are live. |
 
-The videos start after LiveVoice is on your computer. The next part shows how to get it there.
+The videos were made under the old name, so they call the program LiveVoice. Everything they show is the same in StreamSay. They start after it is on your computer, and the next part shows how to get it there.
 
-## Get LiveVoice onto your computer
+## Get StreamSay onto your computer
 
 1. Press the green **Code** button at the top of this page, then **Download ZIP**.
 2. Unzip it somewhere you will find again, such as your Documents folder.
-3. Install **Node.js**, a free program LiveVoice needs. Go to https://nodejs.org, press the green **LTS** button, open the file it downloads, and click Continue (Mac) or Next (Windows) until it finishes. No Terminal needed. If you skip this, the start file in the next step opens that page for you.
+3. Install **Node.js**, a free program StreamSay needs. Go to https://nodejs.org, press the green **LTS** button, open the file it downloads, and click Continue (Mac) or Next (Windows) until it finishes. No Terminal needed. If you skip this, the start file in the next step opens that page for you.
 4. On a Mac double-click `start-mac.command`. On Windows double-click `start-windows.bat`.
-5. Your browser opens LiveVoice at http://localhost:3000. Now follow the videos above.
+5. Your browser opens StreamSay at http://localhost:3000. Now follow the videos above.
 
 Full step-by-step help, including what to do if your computer blocks the file the first time, is in the sections further down.
 
 ## Free, and how to say thanks
 
-LiveVoice is free. If it helps your lives, a tip keeps it working when TikTok changes things. It unlocks nothing and nobody is nagged.
+StreamSay is free. If it helps your lives, a tip keeps it working when TikTok changes things. It unlocks nothing and nobody is nagged.
 
 - [Buy me a coffee on Ko-fi](https://ko-fi.com/coachaog)
 - [Sponsor on GitHub](https://github.com/sponsors/ayoola66)
 
 ## Please know
 
-- LiveVoice is an independent tool. It is not made by or connected to TikTok, YouTube, Google or Euler Stream.
+- StreamSay is an independent tool. It is not made by or connected to TikTok, YouTube, Google or Euler Stream.
 - The TikTok connection is unofficial. TikTok can change things at any time, and that can break it until the connector library is updated. Follow each platform's rules on your own live.
 - Your keys and settings stay on your computer.
 
 ## What you need
 
-- A Mac or a Windows computer. Phones and tablets cannot run LiveVoice.
+- A Mac or a Windows computer. Phones and tablets cannot run StreamSay.
 - Node.js 20 or newer. It is free (instructions below).
 - Chrome or Edge. The voice and the sounds play inside the page, so this page has to stay open.
 - An internet connection.
@@ -60,7 +62,7 @@ Either of these works.
 
 ## 2. Install Node.js (once)
 
-Node.js is a free program that LiveVoice runs on. You install it like any other app, and you do not need the Terminal.
+Node.js is a free program that StreamSay runs on. You install it like any other app, and you do not need the Terminal.
 
 1. Go to https://nodejs.org and press the green button marked **LTS**.
 2. Open the file it downloads (a `.pkg` file on a Mac, an `.msi` file on Windows).
@@ -68,14 +70,14 @@ Node.js is a free program that LiveVoice runs on. You install it like any other 
 
 That is all. If you forget, the start file in the next step opens the Node.js page for you. Nerds can check with `node -v`, which should print `v20` or higher.
 
-## 3. Start LiveVoice
+## 3. Start StreamSay
 
 ### On a Mac
 
 Double-click `start-mac.command`.
 
 - **First time only.** macOS may say it cannot open the file because it came from the internet. Right-click the file, choose **Open**, then press **Open** again. If that does not offer it, go to System Settings, Privacy & Security, scroll down, and press **Open Anyway**.
-- If double-clicking does nothing or opens a text editor, open Terminal, type `cd ` (with a space), drag the LiveVoice folder into the window, press Enter, then type `chmod +x start-mac.command` and press Enter. Double-click the file again.
+- If double-clicking does nothing or opens a text editor, open Terminal, type `cd ` (with a space), drag the StreamSay folder into the window, press Enter, then type `chmod +x start-mac.command` and press Enter. Double-click the file again.
 
 ### On Windows
 
@@ -85,13 +87,13 @@ Double-click `start-windows.bat`.
 
 ### What happens next (Mac and Windows)
 
-The first run installs what LiveVoice needs. That takes about a minute and needs internet. Then your browser opens http://localhost:3000. If it does not open, type that address into Chrome or Edge yourself.
+The first run installs what StreamSay needs. That takes about a minute and needs internet. Then your browser opens http://localhost:3000. If it does not open, type that address into Chrome or Edge yourself.
 
-A black window stays open while LiveVoice runs. Close it, or press Ctrl+C in it, to stop LiveVoice. It does not start by itself when you restart your computer.
+A black window stays open while StreamSay runs. Close it, or press Ctrl+C in it, to stop StreamSay. It does not start by itself when you restart your computer.
 
 ### From the terminal (Mac, Windows or Linux)
 
-Open a terminal in the LiveVoice folder and run:
+Open a terminal in the StreamSay folder and run:
 
 ```
 npm install
@@ -110,12 +112,12 @@ Then open http://localhost:3000.
 4. Open **Live** and press the Test buttons (Join, Gift, Share and so on). They go through your real messages and sounds, so you hear exactly what a live will sound like. You do not need to be live for this.
 5. Open **Sound & voice** to pick a voice, speed and volume.
 6. **Go live on TikTok or YouTube first**, then press **Connect**. You should hear "Voice is on" and then "Connected ... Listening now".
-7. Keep the LiveVoice page open in its tab for the whole live. If you close the tab, the voice stops.
+7. Keep the StreamSay page open in its tab for the whole live. If you close the tab, the voice stops.
 
 ## TikTok
 
 - You must already be live when you press Connect. If you see "is not live right now", go live and try again.
-- LiveVoice follows the live room of the username you typed. If you are a guest in someone else's live, type the host's username to hear that room.
+- StreamSay follows the live room of the username you typed. If you are a guest in someone else's live, type the host's username to hear that room.
 - No key is needed. If you see a rate-limit message, add a free **Euler Stream** key under Accounts. Euler Stream is the service that lets the connection work. Sign up free at https://www.eulerstream.com and copy your key from the dashboard.
 - The TikTok connection is unofficial. TikTok can change things at any time and that can break it until the connector library is updated.
 
@@ -124,12 +126,12 @@ Then open http://localhost:3000.
 1. Go to https://console.cloud.google.com and create a project (any name).
 2. Open https://console.cloud.google.com/apis/library/youtube.googleapis.com and press **Enable** for YouTube Data API v3.
 3. Open https://console.cloud.google.com/apis/credentials, press **Create credentials**, then **API key**, and copy it.
-4. In LiveVoice pick **YouTube** at the top, open **Accounts**, paste the key, and type your handle. It saves by itself when you click out of the box.
-5. Go live, then press Connect. LiveVoice finds your live by your handle.
+4. In StreamSay pick **YouTube** at the top, open **Accounts**, paste the key, and type your handle. It saves by itself when you click out of the box.
+5. Go live, then press Connect. StreamSay finds your live by your handle.
 
-What YouTube reports: chat messages, Super Chats and Super Stickers, new members and gifted memberships. It does not report joins, likes, shares or who subscribes. LiveVoice watches your subscriber count instead and announces a new subscriber without a name, usually within a minute.
+What YouTube reports: chat messages, Super Chats and Super Stickers, new members and gifted memberships. It does not report joins, likes, shares or who subscribes. StreamSay watches your subscriber count instead and announces a new subscriber without a name, usually within a minute.
 
-The free YouTube quota is 10,000 units a day and it resets at midnight Pacific time. LiveVoice checks the chat every few seconds (set under Accounts). A longer interval lets you stay live for more hours a day. The page shows the estimate.
+The free YouTube quota is 10,000 units a day and it resets at midnight Pacific time. StreamSay checks the chat every few seconds (set under Accounts). A longer interval lets you stay live for more hours a day. The page shows the estimate.
 
 ## Messages
 
@@ -149,15 +151,15 @@ Under **Messages** you set what is said for each kind of event. You can use `{us
 
 ### Shares and gift rushes (TikTok)
 
-- **Power share.** A fan can hold your face on the screen and send the live to dozens of followers in a row. LiveVoice waits until that person has stopped for 5 seconds, then thanks them once. 10 or more shares in one go use the "Power shares" message. Fewer use the "Shares" message.
-- **Gift rush.** One person sends gifts to you and to guests in the boxes. LiveVoice holds each gift for 3 seconds. If the gifts went to 3 or more different people, you hear one "elevating the house" message instead of one thank-you per gift. Fewer than 3 people: each gift is thanked as usual.
+- **Power share.** A fan can hold your face on the screen and send the live to dozens of followers in a row. StreamSay waits until that person has stopped for 5 seconds, then thanks them once. 10 or more shares in one go use the "Power shares" message. Fewer use the "Shares" message.
+- **Gift rush.** One person sends gifts to you and to guests in the boxes. StreamSay holds each gift for 3 seconds. If the gifts went to 3 or more different people, you hear one "elevating the house" message instead of one thank-you per gift. Fewer than 3 people: each gift is thanked as usual.
 - **Gift before comment.** If someone comments while their own gift is still waiting, the gift is thanked first and the comment is read right after. A comment is never held longer than 20 seconds.
 
 The four numbers are in the "Shares and gift rushes" card under Messages. Put 0 in a box to switch that part off. Changes apply straight away.
 
 ## Sound and voice
 
-- **Voice.** The default is Kokoro, a free natural voice that runs on your computer. The first spoken line is slow because it downloads the voice model once (about 90 MB). After that it works offline. If Kokoro cannot load, LiveVoice uses your browser's voice and the Log tab says why. You can also pick the browser voice yourself.
+- **Voice.** The default is Kokoro, a free natural voice that runs on your computer. The first spoken line is slow because it downloads the voice model once (about 90 MB). After that it works offline. If Kokoro cannot load, StreamSay uses your browser's voice and the Log tab says why. You can also pick the browser voice yourself.
 - **Sound effects.** Under Sound & voice you can add your own mp3, wav, ogg or m4a files (up to 10 MB each) and pick one for each kind of event. The sound plays first, then the spoken line. Five built-in sounds work without any files.
 - **Gifts with their own sound.** Add a row for one specific gift (Rose, Galaxy, Lion and so on) to give it its own sound and message. The gift list fills in as gifts arrive, and the full list loads the first time you connect to a TikTok live.
 - **Big gifts.** Add a tier such as "at least 100 diamonds" to say something special for a bigger gift. On YouTube the number is the Super Chat amount in your currency.
@@ -166,27 +168,27 @@ The four numbers are in the "Shares and gift rushes" card under Messages. Put 0 
 
 ## Your keys and your privacy
 
-- Your keys are saved only in `config.json` on your computer. LiveVoice never uploads them, and `config.json` is excluded from git, so it is never part of this repository.
-- Your YouTube key is sent to Google and your Euler Stream key is sent to Euler Stream, because that is what they are for. Nothing is sent to the author of LiveVoice.
-- LiveVoice does use the internet. It connects to TikTok or YouTube, TikTok connections are signed through Euler Stream, and the Kokoro voice model downloads once from Hugging Face.
-- Do not share your own folder by zipping it, because it holds your keys. Run `npm run pack` instead (Mac and Linux). It makes `../LiveVoice-share.zip` without your keys, settings, log or sounds. Sharing through git is already safe for the same reason.
+- Your keys are saved only in `config.json` on your computer. StreamSay never uploads them, and `config.json` is excluded from git, so it is never part of this repository.
+- Your YouTube key is sent to Google and your Euler Stream key is sent to Euler Stream, because that is what they are for. Nothing is sent to the author of StreamSay.
+- StreamSay does use the internet. It connects to TikTok or YouTube, TikTok connections are signed through Euler Stream, and the Kokoro voice model downloads once from Hugging Face.
+- Do not share your own folder by zipping it, because it holds your keys. Run `npm run pack` instead (Mac and Linux). It makes `../StreamSay-share.zip` without your keys, settings, log or sounds. Sharing through git is already safe for the same reason.
 
 ## Where things are saved
 
-Everything is in the LiveVoice folder, next to `server.js`, so it survives a refresh, a restart and a reboot.
+Everything is in the StreamSay folder, next to `server.js`, so it survives a refresh, a restart and a reboot.
 
 | File | What it holds |
 | --- | --- |
 | `config.json` | usernames, API keys, YouTube check interval |
 | `settings.json` | messages, sounds, blocked words, voice, theme, waiting times. TikTok and YouTube each keep their own. |
 | `sounds/` | your sound files |
-| `livevoice.log` | the same text as the Log tab |
+| `streamsay.log` | the same text as the Log tab |
 
 To move to another computer, copy `config.json` and `settings.json` across. To start clean, delete them.
 
 ## Updating
 
-Download the new ZIP or run `git pull`, then run `npm install` once in the folder. The double-click files only install the first time, so skipping that step can leave new parts missing. Then start LiveVoice again. Keep your own `config.json` and `settings.json` if you replaced the folder.
+Download the new ZIP or run `git pull`, then run `npm install` once in the folder. The double-click files only install the first time, so skipping that step can leave new parts missing. Then start StreamSay again. Keep your own `config.json` and `settings.json` if you replaced the folder.
 
 ## Problems
 
@@ -199,7 +201,7 @@ Download the new ZIP or run `git pull`, then run `npm install` once in the folde
 | The install fails | Check your internet connection and start again. |
 | Mac will not open the file | Right-click the file, choose Open (see step 3). |
 | Windows blocks the file | More info, then Run anyway. |
-| "The server is older than this page" | Close LiveVoice and start it again. |
+| "The server is older than this page" | Close StreamSay and start it again. |
 | Port 3000 is already in use | Mac or Linux: `PORT=3001 npm start`. Windows: `set PORT=3001` and then `npm start`. Then open http://localhost:3001 yourself. |
 | Something else | Open the **Log** tab, press **Copy log**, and send it when you ask for help. |
 
@@ -211,12 +213,12 @@ Download the new ZIP or run `git pull`, then run `npm install` once in the folde
 
 ## Notes
 
-LiveVoice is an independent tool. It is not made by or connected to TikTok, YouTube, Google or Euler Stream. Follow each platform's rules on your own live.
+StreamSay is an independent tool. It is not made by or connected to TikTok, YouTube, Google or Euler Stream. Follow each platform's rules on your own live.
 
 ## Licence
 
-LiveVoice is free software under the **GNU Affero General Public License v3.0** (AGPL-3.0). In plain words: anyone can use it for free, for any purpose, and anyone can read and change the code. If you share a changed version, you must share your changes under the same licence and say where it came from. The full text is in [LICENSE](LICENSE).
+StreamSay is free software under the **GNU Affero General Public License v3.0** (AGPL-3.0). In plain words: anyone can use it for free, for any purpose, and anyone can read and change the code. If you share a changed version, you must share your changes under the same licence and say where it came from. The full text is in [LICENSE](LICENSE).
 
-The name LiveVoice and the coachAOG name and logo are not covered by that licence. The other packages LiveVoice uses, such as the TikTok connector and the Kokoro voice, keep their own licences. This is a plain-language summary, not legal advice.
+The name StreamSay and the coachAOG name and logo are not covered by that licence. The other packages StreamSay uses, such as the TikTok connector and the Kokoro voice, keep their own licences. This is a plain-language summary, not legal advice.
 
 Copyright (C) 2026 coachAOG.

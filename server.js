@@ -1,4 +1,4 @@
-// LiveVoice: reads out joins, gifts, follows etc. from your TikTok or YouTube live.
+// StreamSay: reads out joins, gifts, follows etc. from your TikTok or YouTube live.
 // Run: npm start   then open http://localhost:3000
 const express = require('express');
 const fs = require('fs');
@@ -7,7 +7,8 @@ const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-liv
 const { EventFlow } = require('./lib/flow');
 
 // Your settings, keys, log and sounds live next to this file. Tests point this somewhere else so they never touch yours.
-const DATA_DIR = process.env.LIVEVOICE_DATA_DIR || __dirname;
+// LIVEVOICE_DATA_DIR is the old name of this setting (the app used to be called LiveVoice); still honoured.
+const DATA_DIR = process.env.STREAMSAY_DATA_DIR || process.env.LIVEVOICE_DATA_DIR || __dirname;
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const DEFAULTS = {
@@ -46,8 +47,8 @@ function setStatus(state, platform, message) {
   log(state === 'error' ? 'error' : state === 'connected' ? 'ok' : 'info', platform || 'app', message);
 }
 
-// ---- Log: everything that worked or failed, kept in memory (last 1000) and in livevoice.log ----
-const LOG_PATH = path.join(DATA_DIR, 'livevoice.log');
+// ---- Log: everything that worked or failed, kept in memory (last 1000) and in streamsay.log ----
+const LOG_PATH = path.join(DATA_DIR, 'streamsay.log');
 const LOG_LEVELS = ['ok', 'info', 'skip', 'warn', 'error'];
 try { if (fs.statSync(LOG_PATH).size > 2_000_000) fs.truncateSync(LOG_PATH); } catch {}
 const logs = [];
@@ -406,7 +407,7 @@ app.post('/api/simulate', (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, '127.0.0.1', () => {
-  console.log(`LiveVoice running: open http://localhost:${PORT}`);
+  console.log(`StreamSay running: open http://localhost:${PORT}`);
   // Kokoro is the default voice: load it now so the first spoken line is not slow (first run downloads about 90 MB).
   if ((loadSettings()?.common?.engine ?? 'kokoro') === 'kokoro') {
     log('info', 'voice', 'Loading the Kokoro voice (the first time it downloads about 90 MB)...');

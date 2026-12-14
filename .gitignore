@@ -6,3 +6,4 @@ settings.json
 settings.json.tmp
 livevoice.log
 .DS_Store
+streamsay.log

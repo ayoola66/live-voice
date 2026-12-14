@@ -37,6 +37,12 @@ StreamSay is free. If it helps your lives, a tip keeps it working when TikTok ch
 - [Buy me a coffee on Ko-fi](https://ko-fi.com/coachaog)
 - [Sponsor on GitHub](https://github.com/sponsors/ayoola66)
 
+## Free setup training
+
+Want a hand getting set up? I run free StreamSay setup training sessions. Register here and I will email you the joining link, the setup checklist and the replay afterwards: https://forms.gle/1iZZczjaqCp4QK1YA
+
+StreamSay itself stays free and needs no registration — the form is only for the training.
+
 ## Please know
 
 - StreamSay is an independent tool. It is not made by or connected to TikTok, YouTube, Google or Euler Stream.

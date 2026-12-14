@@ -22,7 +22,7 @@ The videos start after LiveVoice is on your computer. The next part shows how to
 
 1. Press the green **Code** button at the top of this page, then **Download ZIP**.
 2. Unzip it somewhere you will find again, such as your Documents folder.
-3. Install **Node.js** (the free version marked **LTS**) from https://nodejs.org, and accept the defaults.
+3. Install **Node.js**, a free program LiveVoice needs. Go to https://nodejs.org, press the green **LTS** button, open the file it downloads, and click Continue (Mac) or Next (Windows) until it finishes. No Terminal needed. If you skip this, the start file in the next step opens that page for you.
 4. On a Mac double-click `start-mac.command`. On Windows double-click `start-windows.bat`.
 5. Your browser opens LiveVoice at http://localhost:3000. Now follow the videos above.
 
@@ -60,9 +60,13 @@ Either of these works.
 
 ## 2. Install Node.js (once)
 
-1. Go to https://nodejs.org and download the version marked **LTS**.
-2. Run the installer and accept the defaults.
-3. Open a new Terminal (Mac) or Command Prompt (Windows) and type `node -v`. It should print `v20` or higher.
+Node.js is a free program that LiveVoice runs on. You install it like any other app, and you do not need the Terminal.
+
+1. Go to https://nodejs.org and press the green button marked **LTS**.
+2. Open the file it downloads (a `.pkg` file on a Mac, an `.msi` file on Windows).
+3. Click Continue (Mac) or Next (Windows) until it says it is finished.
+
+That is all. If you forget, the start file in the next step opens the Node.js page for you. Nerds can check with `node -v`, which should print `v20` or higher.
 
 ## 3. Start LiveVoice
 

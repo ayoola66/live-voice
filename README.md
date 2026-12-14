@@ -58,7 +58,7 @@ StreamSay is free. If it helps your lives, a tip keeps it working when TikTok ch
 Either of these works.
 
 - **Download:** on this GitHub page press the green **Code** button, then **Download ZIP**, then unzip it somewhere you will find again, such as your Documents folder.
-- **Git:** `git clone https://github.com/ayoola66/live-voice.git`
+- **Git:** `git clone https://github.com/ayoola66/streamsay.git`
 
 ## 2. Install Node.js (once)
 

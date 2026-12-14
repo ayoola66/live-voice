@@ -12,9 +12,9 @@
 
 | | |
 |---|---|
-| [![Step 1: get your free Euler key](docs/videos/1-get-euler-key.png)](https://youtu.be/REPLACE_VIDEO_1) | **1. Get your free Euler key** (50 s)<br>Sign up with Euler Stream and copy your key. The key is optional, but it helps if TikTok says you are rate limited. |
-| [![Step 2: paste your key into LiveVoice](docs/videos/2-paste-key.png)](https://youtu.be/REPLACE_VIDEO_2) | **2. Paste your key into LiveVoice** (28 s)<br>One box on the Accounts tab. It saves by itself and stays on your computer. |
-| [![Step 3: first test, then go live](docs/videos/3-first-test.png)](https://youtu.be/REPLACE_VIDEO_3) | **3. First test, then go live** (39 s)<br>Type your username, press a test gift, hear it, then press Connect once you are live. |
+| [![Step 1: get your free Euler key](docs/videos/1-get-euler-key.png)](https://youtu.be/3pxCYWj2dO4) | **1. Get your free Euler key** (50 s)<br>Sign up with Euler Stream and copy your key. The key is optional, but it helps if TikTok says you are rate limited. |
+| [![Step 2: paste your key into LiveVoice](docs/videos/2-paste-key.png)](https://youtu.be/f0YFHdmRVcE) | **2. Paste your key into LiveVoice** (28 s)<br>One box on the Accounts tab. It saves by itself and stays on your computer. |
+| [![Step 3: first test, then go live](docs/videos/3-first-test.png)](https://youtu.be/ucaQnKVyOYI) | **3. First test, then go live** (39 s)<br>Type your username, press a test gift, hear it, then press Connect once you are live. |
 
 The videos start after LiveVoice is on your computer. The next part shows how to get it there.
 

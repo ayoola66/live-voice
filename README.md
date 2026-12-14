@@ -212,3 +212,11 @@ Download the new ZIP or run `git pull`, then run `npm install` once in the folde
 ## Notes
 
 LiveVoice is an independent tool. It is not made by or connected to TikTok, YouTube, Google or Euler Stream. Follow each platform's rules on your own live.
+
+## Licence
+
+LiveVoice is free software under the **GNU Affero General Public License v3.0** (AGPL-3.0). In plain words: anyone can use it for free, for any purpose, and anyone can read and change the code. If you share a changed version, you must share your changes under the same licence and say where it came from. The full text is in [LICENSE](LICENSE).
+
+The name LiveVoice and the coachAOG name and logo are not covered by that licence. The other packages LiveVoice uses, such as the TikTok connector and the Kokoro voice, keep their own licences. This is a plain-language summary, not legal advice.
+
+Copyright (C) 2026 coachAOG.

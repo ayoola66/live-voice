@@ -43,6 +43,58 @@ Want a hand getting set up? I run free StreamSay setup training sessions. Regist
 
 StreamSay itself stays free and needs no registration — the form is only for the training.
 
+## What you get
+
+Everything below is in the free app. There is no paid tier, and nothing is capped or locked.
+
+| | TikTok LIVE | YouTube Live |
+|---|---|---|
+| Reads comments out loud | Yes (off by default, switch it on) | Yes |
+| Thanks gifts by name | Yes | Super Chats and Super Stickers |
+| Welcomes joins, grouped ("Ada, Sam and 3 others") | Yes | No (YouTube does not report joins) |
+| Thanks new followers | Yes, by name | New subscribers, without a name |
+| Thanks shares and likes | Yes | No (YouTube does not report them) |
+| New members and gifted memberships | No | Yes |
+| Power share thanks (one thank-you after a burst of shares) | Yes | No |
+| Gift rush (one "elevating the house" line for gifts across guest boxes) | Yes | No |
+
+| Voice and sound | |
+|---|---|
+| Natural voice that runs on your computer (Kokoro), works offline after the first download | Yes |
+| Your browser's voice as a fallback or by choice | Yes |
+| Voice, speed and volume controls | Yes |
+| No daily limit on how much is spoken | Yes |
+| Your own sound files (mp3, wav, ogg, m4a) per event, plus five built-in sounds | Yes |
+| A different sound and message for one specific gift | Yes |
+| Special messages for bigger gifts (by diamonds, or Super Chat amount) | Yes |
+| Skip the line being said, or mute and clear the queue | Yes |
+
+| Control | |
+|---|---|
+| Edit what is said for every event, with `{user}`, `{gift}`, `{count}` and more | Yes |
+| One on/off switch per event type | Yes |
+| Priority order: gifts first, then @ mentions, comments, follows, shares, likes, joins | Yes |
+| Old lines dropped after 2 minutes instead of read late | Yes |
+| Skips nameless names (`user68465466`, emoji-only, scripts the voice cannot say) | Yes |
+| Turns fancy-font names back into plain letters | Yes |
+| Skips the same comment repeated within 10 minutes | Yes |
+| Blocked words list | Yes |
+| Test buttons that run real events through your real settings, no live needed | Yes |
+| Separate settings for TikTok and YouTube | Yes |
+| Light and dark theme | Yes |
+
+| Privacy and setup | |
+|---|---|
+| Runs on your own Mac or Windows computer | Yes |
+| Keys and settings stay on your computer | Yes |
+| No account, no sign-up with StreamSay | Yes |
+| Free and open source (AGPL-3.0) | Yes |
+| Double-click start files, no Terminal needed | Yes |
+
+### What StreamSay does not do
+
+StreamSay does one job: it reads your live out loud. It has no on-screen overlays or alerts, no prize wheel, no chat moderation, no song requests, no Stream Deck or smart-light hooks, and no mobile app. If you want an all-in-one toolbox, other tools cover that. If you want to hear your chat and look at your viewers, this does it.
+
 ## Please know
 
 - StreamSay is an independent tool. It is not made by or connected to TikTok, YouTube, Google or Euler Stream.

@@ -253,7 +253,7 @@ test('other Test buttons still work as before (chat, join, follow, like, gift wi
 // wrong: if you are running StreamSay yourself, your own live changes them while the tests run.)
 test('the test server wrote its log and settings in the temporary folder, not next to server.js', async () => {
   await post('/api/log', { level: 'info', src: 'test', msg: 'where does this go' });
-  const file = path.join(dir, 'streamsay.log');
+  const file = path.join(dir, 'streamsay-private.log');
   await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('app: Event'), 2000, 'diagnostic batch');
   assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /where does this go/);
   await putSettings(settings({ shareWaitSec: 5 }));
@@ -307,7 +307,7 @@ test('YouTube retries a transient error and delivers each message ID once', asyn
   setScenario({ clickedAt, failOnce: true });
   await post('/api/connect', { platform: 'youtube', owner: 'retry', startedAt: clickedAt });
   await until(() => events.some((e) => e.type === 'pulse'), 5000, 'chat recovery');
-  assert.ok(events.some((e) => e.entry?.msg.includes('Retrying')));
+  assert.ok(events.some((e) => e.entry?.category === 'Chat unavailable'));
   assert.deepEqual(seen('chat').map((e) => e.text), ['at cutoff', 'new']);
   assert.equal(seen('chat')[0].userId, 'channel-1');
   await post('/api/disconnect');
@@ -341,11 +341,14 @@ test('diagnostic history expires after five minutes while disk keeps only the ca
     fs.writeFileSync(clock, String(now));
     await post('/api/log', { level: 'info', src: 'private name', msg: marker });
     fs.writeFileSync(clock, String(now + 300_000));
-    assert.ok((await getLogs()).some((entry) => entry.msg === marker));
+    const history = await getLogs();
+    assert.ok(history.some(entry => entry.msg === 'Speaking' && entry.t === now));
+    assert.doesNotMatch(JSON.stringify(history), /private viewer|private name/);
+    assert.doesNotMatch(JSON.stringify(events.filter(e => e.type === 'log')), /private viewer|private name/);
 
     fs.writeFileSync(clock, String(now + 300_001));
-    assert.ok(!(await getLogs()).some((entry) => entry.msg === marker));
-    const disk = () => fs.readFileSync(path.join(dir, 'streamsay.log'), 'utf8');
+    assert.ok(!(await getLogs()).some((entry) => entry.msg === 'Speaking' && entry.t === now));
+    const disk = () => fs.readFileSync(path.join(dir, 'streamsay-private.log'), 'utf8');
     await until(() => disk().includes('app: Speaking'), 2000, 'safe disk entry');
     assert.doesNotMatch(disk(), /private viewer|private name/);
   } finally {
@@ -354,7 +357,9 @@ test('diagnostic history expires after five minutes while disk keeps only the ca
 });
 
 test('disk rotates during the session and clear removes pending and written entries', async () => {
-  const file = path.join(dir, 'streamsay.log');
+  const file = path.join(dir, 'streamsay-private.log');
+  const legacy = ['streamsay.log', 'livevoice.log'].map(name => path.join(dir, name));
+  for (const name of legacy) fs.writeFileSync(name, 'legacy placeholder');
   fs.writeFileSync(file, 'x'.repeat(2_000_000));
   await post('/api/log', { msg: 'Playing sound: tester' });
   await until(() => fs.statSync(file).size < 2_000_000 && fs.readFileSync(file, 'utf8').includes('Playing sound'), 2000, 'log rotation');
@@ -363,6 +368,7 @@ test('disk rotates during the session and clear removes pending and written entr
   await post('/api/log', { msg: 'Unmuted' });
   await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('Unmuted'), 2000, 'post-clear log');
   assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Playing sound|Muted/);
+  for (const name of legacy) assert.equal(fs.readFileSync(name, 'utf8'), 'legacy placeholder');
   assert.deepEqual((await fetch(base + '/api/log').then((r) => r.json())).map((e) => e.category), ['Unmuted']);
 });
 
@@ -385,4 +391,16 @@ test('invalid settings and unknown platform cannot overwrite local preferences',
   assert.deepEqual(await (await readSettings()).json(), await before.json());
   const response = await fetch(base + '/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({platform:'unknown'})});
   assert.equal(response.status, 400);
+});
+
+test('a platform change refuses conflicting account data without exposing a stack trace', async () => {
+  const file = path.join(dir, 'config.json');
+  const old = fs.readFileSync(file);
+  const platform = JSON.parse(old).platform === 'youtube' ? 'tiktok' : 'youtube';
+  try {
+    fs.writeFileSync(file, '{');
+    const result = await post('/api/connect', {platform});
+    assert.match(result.error, /^Cannot save the platform/);
+    assert.equal(fs.readFileSync(file,'utf8'), '{');
+  } finally { fs.writeFileSync(file,old); }
 });

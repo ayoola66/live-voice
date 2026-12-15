@@ -1,0 +1,10 @@
+{
+  "linter": {
+    "rules": {
+      "recommended": true,
+      "correctness": { "noUnusedVariables": "error", "noUnusedPrivateClassMembers": "error", "noUnusedImports": "error", "noUnusedFunctionParameters": "off" },
+      "suspicious": { "noAssignInExpressions": "off", "useIterableCallbackReturn": "off", "noRedundantUseStrict": "off" },
+      "style": { "useTemplate": "off", "noNonNullAssertion": "off", "useImportType": "error", "useConst": "error" }
+    }
+  }
+}

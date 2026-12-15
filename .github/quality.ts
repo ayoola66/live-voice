@@ -4,7 +4,7 @@ import { $ } from 'bun';
 
 const files = (await $`git ls-files -z`.text()).split('\0');
 for (const path of files) {
-  assert(!/(^|\/)(config\.json(\.tmp)?|settings\.json(\.tmp)?|gifts-cache\.json|\.env(\..*)?|.*\.log|sounds\/.*)$/.test(path),
+  assert(!/(^|\/)(\.streamsay-recovery\/.*|(config|settings)\.json(\..*tmp)?|gifts-cache\.json|\.env(\..*)?|.*\.log|sounds\/.*)$/.test(path),
     'Remove local data from the tracked files: ' + path);
 }
 const app = await Bun.file('public/playback.mjs').text();

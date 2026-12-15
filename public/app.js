@@ -1,117 +1,18 @@
 import { LiveSession } from './session.mjs';
 import { HistoryView } from './history.mjs';
-import { foldFancy, clean, speakableName } from './names.mjs';
-import { KINDS, PLATFORM_NAME, buildSettings, fromOldBrowserStorage } from './settings.mjs';
+import { KINDS, PLATFORM_NAME } from './settings.mjs';
 import { isEnabled, setEnabled } from './enabled.mjs';
-import { pickGiftRule } from './gifts.mjs';
-import { PlaybackWindow, expiresAt } from './timing.mjs';
-import { createPlayback, BUILTIN, RANK } from './playback.mjs';
-import { $, el, input, select, HISTORY_MS } from './dom.mjs';
+import { PlaybackWindow } from './timing.mjs';
+import { createPlayback, RANK } from './playback.mjs';
+import { $, el, input } from './dom.mjs';
 import { syncLogs, trimLogs, receiveLog, clearLogView } from './logs.mjs';
-const errorMessage = (err) => err instanceof Error ? err.message : String(err);
-async function post(url, body) {
-    try {
-        const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-        if (!r.ok)
-            throw new Error((await r.json().catch(() => ({}))).error || 'Local request failed (' + r.status + ')');
-        return await r.json();
-    }
-    catch (err) {
-        clog('error', 'app', errorMessage(err));
-        if (url === '/api/connect' || url === '/api/disconnect') {
-            $('statusMsg').textContent = errorMessage(err);
-            $('pillText').textContent = 'Check connection';
-            document.body.dataset.state = 'error';
-        }
-    }
-}
-// Everything that happens is written to the Log card (and to streamsay.log on disk) through the server.
-const clog = (level, src, msg) => { fetch('/api/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ level, src, msg }) }).catch(() => { }); };
-const revisionHeader = 'X-Settings-Revision';
-let revision = '', settingsError = '', accountError = '';
-let settings, firstRun = false;
-try {
-    const response = await fetch('/api/settings', { cache: 'no-store' });
-    const saved = await response.json();
-    if (!response.ok)
-        throw new Error(saved?.error || 'Cannot read settings. Reload StreamSay.');
-    const token = response.headers.get(revisionHeader);
-    if (!token)
-        throw new Error('Restart StreamSay and reload this tab.');
-    firstRun = saved === null;
-    settings = buildSettings(firstRun ? fromOldBrowserStorage() : saved);
-    revision = token;
-}
-catch (err) {
-    // Never write these temporary defaults, even on Save or pagehide.
-    settings = buildSettings({});
-    settingsError = 'Settings unavailable. Saving disabled. ' + errorMessage(err);
-}
+import { clog, post, errorMessage } from './requests.mjs';
+import { bindAudioControls } from './audio-controls.mjs';
+import { bindAccounts } from './accounts.mjs';
+import { loadPreferences } from './preferences.mjs';
+import { createAnnouncements } from './announcements.mjs';
+const { settings, persist, saveSettings, accountStatus } = await loadPreferences();
 const C = settings.common;
-let saveTimer, dirty = false, saving = false;
-function setSaveState(text = '') {
-    const error = [settingsError, accountError].filter(Boolean).join(' ');
-    $('saveState').textContent = error || text;
-    $('saveState').className = error ? 'bad' : '';
-}
-const timeNow = () => new Date().toLocaleTimeString([], { hour12: false });
-function persist() {
-    if (!revision)
-        return;
-    dirty = true;
-    setSaveState('Saving...');
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveSettings, 400);
-}
-async function saveSettings() {
-    clearTimeout(saveTimer);
-    if (!revision)
-        return;
-    if (saving) {
-        dirty = true;
-        return;
-    }
-    saving = true;
-    dirty = false;
-    try {
-        const body = JSON.stringify(settings);
-        const r = await fetch('/api/settings', {
-            method: 'PUT', headers: { 'Content-Type': 'application/json', [revisionHeader]: revision },
-            body, keepalive: new Blob([body]).size <= 65536,
-        });
-        if (!r.ok) {
-            if (r.status === 409 || r.status === 428)
-                revision = '';
-            throw new Error((await r.json().catch(() => ({}))).error || 'server said ' + r.status);
-        }
-        revision = r.headers.get(revisionHeader) || '';
-        if (!revision)
-            throw new Error('Reload before making more edits.');
-        settingsError = '';
-        if (!dirty)
-            setSaveState('✓ Saved ' + timeNow());
-    }
-    catch (err) {
-        dirty = true;
-        settingsError = 'Settings not saved. ' + errorMessage(err);
-        setSaveState();
-        clog('error', 'app', settingsError);
-        return;
-    }
-    finally {
-        saving = false;
-    }
-    if (dirty)
-        return saveSettings();
-}
-addEventListener('pagehide', () => { if (dirty)
-    saveSettings(); });
-if (revision && firstRun)
-    saveSettings();
-else if (revision)
-    setSaveState('✓ Settings loaded');
-else
-    setSaveState();
 // ---------- theme (Day / System / Night) ----------
 function setTheme(t, save = true) {
     document.documentElement.dataset.theme = t;
@@ -143,137 +44,15 @@ setInterval(() => {
         queuedOverflow = 0;
     }
 }, 15000);
-// ---------- cleaning text before it is spoken ----------
-// clean() and speakableName() live in names.mjs: they also turn fancy-font letters back into plain ones.
-function isBlocked(s = '') {
-    const raw = String(s || '').toLowerCase();
-    const plain = foldFancy(raw).toLowerCase(); // a blocked word written in a fancy font is still blocked
-    return C.blockedWords.some((w) => { const b = w.toLowerCase(); return raw.includes(b) || plain.includes(b); });
-}
-const fill = (tpl, v) => tpl.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
 let muted = false;
 const playbackWindow = new PlaybackWindow();
 const playback = createPlayback({
     C, clog, noteSkip, isMuted: () => muted, overflow: () => queuedOverflow++,
 });
 const { enqueue, pump, stopSpeaking } = playback;
-function clearJoins() {
-    if (joinTimer !== null)
-        clearTimeout(joinTimer);
-    joinTimer = null;
-    joinBatch = [];
-}
 function clearPlayback() {
     clearJoins();
     playback.clear();
-}
-// ---------- turning events into speech ----------
-let joinBatch = [], joinTimer = null;
-const lastSpoke = new Map(); // per-user cooldowns for likes and joins
-function cooled(key, ms) {
-    const now = Date.now();
-    if (now - (lastSpoke.get(key) || 0) < ms)
-        return false;
-    lastSpoke.delete(key);
-    lastSpoke.set(key, now);
-    if (lastSpoke.size > 50_000)
-        lastSpoke.delete(lastSpoke.keys().next().value);
-    return true;
-}
-// "Hello!", "hello" and "HELLO!!" count as the same message
-const sameText = (s = '') => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/(.)\1{2,}/g, '$1$1').trim();
-// @mentions of you: "@coachaog" in a TikTok comment, or your YouTube handle
-let myNames = {};
-const mentionsMe = (platform, text = '') => {
-    const name = String(myNames[platform] || '').replace(/^@/, '').trim().toLowerCase();
-    return !!name && String(text || '').toLowerCase().includes('@' + name);
-};
-function handleEvent(e) {
-    const S = settings[e.platform] || settings.tiktok;
-    const rule = S.rules[e.kind];
-    const label = KINDS[e.platform]?.[e.kind]?.label || e.kind;
-    // Switched off (Show chip on Live, or the switch under Messages): nothing is spoken, no sound plays, nothing is listed.
-    if (!isEnabled(S, e.kind) || !playbackWindow.accepts(e))
-        return countHidden(e.platform, e.kind);
-    const deadline = expiresAt(e);
-    if (deadline <= Date.now())
-        return noteSkip('announcement expired before playback');
-    const sn = speakableName(e.user); // fancy fonts become plain letters; names the voice cannot say are not spoken
-    const nameless = !sn.ok;
-    const user = nameless ? 'friend' : sn.name;
-    if (sn.ok && sn.changed)
-        noteFancyName(e.user, sn.name);
-    const giftLike = e.kind === 'gift' || e.kind === 'rush'; // thanked even when the name cannot be said ("friend")
-    if (e.kind === 'gift' && e.platform === 'tiktok')
-        rememberGift(e.giftName);
-    // A gift with its own row (Money Gun, Corgi ...) always uses that row, whatever it is worth. A gift without one
-    // reaches the highest big-gift tier its value allows; otherwise the general Gifts rule. (See gifts.mjs.)
-    const total = Number(e.total) || 0;
-    const { row: gr, tier, reached, pick } = pickGiftRule(S, { kind: e.kind, giftName: e.giftName, total });
-    const sound = pick ? pick.sound : rule?.sound;
-    const speak = pick ? pick.speak : rule?.on;
-    const tpl = (pick?.tpl || '').trim() || rule?.tpl || '';
-    let why = '';
-    const identity = JSON.stringify([e.platform, !!e.simulated, e.userId || e.user]);
-    if (isBlocked(e.user) || isBlocked(e.text))
-        why = 'name or message has a blocked word';
-    else if (muted)
-        why = 'Mute is on';
-    else if (!speak && !sound)
-        why = `"${label}" is turned off`;
-    else if (nameless && !giftLike && e.kind !== 'subscribe' && C.skipDefaultNames)
-        why = sn.reason === 'unreadable' ? 'name is in letters the voice cannot say and could not be converted' : sn.reason === 'short' ? 'name is a single letter' : 'person has no real name (like user68465466)';
-    else if (e.kind === 'chat' && !clean(e.text, 120))
-        why = 'message has no readable text (emoji only, or empty)';
-    else if (e.kind === 'chat' && C.skipRepeatedChat && !cooled(`chat:${identity}|${sameText(e.text)}`, HISTORY_MS))
-        why = 'same message repeated by this person within 5 minutes';
-    else if (e.kind === 'join' && !cooled('join:' + identity, HISTORY_MS))
-        why = 'already welcomed in the last 5 minutes';
-    else if (e.kind === 'like' && !cooled('like:' + identity, 60 * 1000))
-        why = 'liked again within a minute';
-    logEvent(e, !why, why);
-    if (why)
-        return noteSkip(why, e.user || '(no name)');
-    if (e.kind === 'rush' && tier)
-        clog('info', 'rules', `Gift rush is worth ${total} diamonds in all, which reached your "at least ${tier.min}" tier, so that tier's message and sound are used`);
-    if (e.kind === 'gift')
-        clog('info', 'rules', gr ? `Gift "${e.giftName}" (worth ${total}) matched your "${gr.name}" row${reached ? `, so that row is used instead of the "at least ${reached.min}" tier` : ''}` : tier ? `Gift "${e.giftName}" is worth ${total}, which reached your "at least ${tier.min}" tier` : `Gift "${e.giftName}" (worth ${total}) has no tier or row of its own, so the general Gifts rule is used`);
-    if (e.kind === 'join') {
-        joinBatch.push({ user, deadline });
-        joinTimer ??= setTimeout(flushJoins, 4000);
-        return;
-    }
-    const text = speak ? fill(tpl, { user, gift: clean(e.giftName, 40), count: e.count && e.count > 1 ? e.count : '', total: total || '', text: clean(e.text, 120), recipients: e.recipients || '', shares: e.shares && e.shares > 1 ? e.shares : '' }).replace(/\s+/g, ' ').trim() : '';
-    // A comment that @mentions you jumps ahead of other comments
-    const rank = e.kind === 'chat' && mentionsMe(e.platform, e.text) ? RANK.mention : (RANK[e.kind] ?? RANK.chat);
-    if (rank === RANK.mention)
-        clog('info', 'rules', `Comment from ${user} mentions you, so it is read before other comments`);
-    enqueue(text, rank, sound, { platform: e.platform, kind: e.kind, deadline });
-}
-// Say once in the Log when a fancy-font name is being read as plain letters, so it is clear what happened.
-const fancySeen = new Set();
-function noteFancyName(raw, plain) {
-    if (fancySeen.has(raw))
-        return;
-    if (fancySeen.size > 500)
-        fancySeen.clear();
-    fancySeen.add(raw);
-    clog('info', 'rules', `Fancy-font name "${raw}" is read as "${plain}"`);
-}
-function flushJoins() {
-    joinTimer = null;
-    const now = Date.now();
-    const pending = joinBatch.filter((entry) => entry.deadline > now);
-    joinBatch = [];
-    if (!pending.length || !isEnabled(settings.tiktok, 'join'))
-        return;
-    const names = pending.map((entry) => entry.user);
-    const deadline = pending.reduce((earliest, entry) => Math.min(earliest, entry.deadline), Infinity);
-    const shown = names.slice(0, 3), rest = names.length - shown.length;
-    const who = rest > 0 ? `${shown.join(', ')} and ${rest} other${rest > 1 ? 's' : ''}`
-        : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0];
-    const r = settings.tiktok.rules.join;
-    enqueue(r.on ? fill(r.tpl, { user: who }) : '', RANK.join, r.sound, { platform: 'tiktok', kind: 'join', deadline });
 }
 const activity = new HistoryView($('log'), renderActivity);
 let activityFrame = null;
@@ -282,7 +61,8 @@ function flushActivity() {
     renderLive();
 }
 function scheduleActivity() {
-    activityFrame ??= requestAnimationFrame(flushActivity);
+    if (activityFrame === null)
+        activityFrame = requestAnimationFrame(flushActivity);
 }
 // ---------- UI ----------
 function logEvent(e, spoken, why) {
@@ -308,6 +88,14 @@ let previewOwner = crypto.randomUUID();
 const connectionOwnerKey = 'streamsay-live-owner';
 const live = new LiveSession(performance.getEntriesByType('navigation')[0]?.type === 'reload'
     ? sessionStorage.getItem(connectionOwnerKey) : null);
+const { mentionsMe, loadAccounts, saveAccounts } = bindAccounts(accountStatus);
+const { renderSounds, rememberGift, setCatalog } = bindAudioControls({
+    settings, playback, persist, getPlatform: () => platform, previewOwner: () => previewOwner,
+});
+const { handleEvent, clearJoins, resetCooldowns, trimCooldowns } = createAnnouncements({
+    settings, playbackWindow, enqueue, isMuted: () => muted, mentionsMe, rememberGift,
+    logEvent, countHidden, noteSkip, clog,
+});
 function setPlatform(p, save = false) {
     platform = p;
     document.documentElement.dataset.platform = p;
@@ -330,7 +118,7 @@ $('connect').onclick = () => {
     sessionStorage.setItem(connectionOwnerKey, live.owner);
     live.transition({ state: 'idle', platform: null, owner: null });
     clearPlayback();
-    lastSpoke.clear();
+    resetCooldowns();
     post('/api/connect', { platform, owner: live.owner, startedAt })
         .catch((err) => clog('error', 'app', errorMessage(err)));
 };
@@ -396,7 +184,6 @@ function addBlocked() {
 // The one on/off switch per kind of event. The Show chips on Live and the switches under Messages both call this.
 // Off: not spoken, no sound, not listed. On: all three come back.
 function setKindOn(k, on) {
-    const S = settings[platform];
     applyKindOn(platform, k, on);
     activityChannel.postMessage({ platform, kind: k, on });
     clog('info', 'rules', `${KINDS[platform][k]?.label || k} turned ${on ? 'on' : 'off'}${on ? '' : ': it will not be spoken, played or listed'}`);
@@ -474,210 +261,6 @@ for (const [key, id] of Object.entries({ shareWaitSec: 'burstShareWait', powerSh
     };
     field.onblur = () => { field.value = String(settings.tiktok.bursts[setting]); };
 }
-// voice (shared by both platforms)
-let kokoroVoices = [];
-const opt = (value, text, selected) => Object.assign(document.createElement('option'), { value, textContent: text, selected });
-function voiceLabel(v) {
-    const [code, name] = v.split('_');
-    return `${name[0].toUpperCase()}${name.slice(1)} (${code[0] === 'a' ? 'American' : 'British'} ${code[1] === 'f' ? 'female' : 'male'})`;
-}
-function loadVoices() {
-    const giftOptions = [opt('', 'Use default voice', !(C.engine === 'kokoro' ? C.giftKokoroVoice : C.giftVoice))];
-    select('engine').value = C.engine;
-    if (C.engine === 'kokoro') {
-        $('voice').replaceChildren(...kokoroVoices.map((v) => opt(v, voiceLabel(v), v === C.kokoroVoice)));
-        giftOptions.push(...kokoroVoices.map((v) => opt(v, voiceLabel(v), v === C.giftKokoroVoice)));
-        if (playback.kokoroReady())
-            $('engineNote').textContent = 'The first line takes a while: the voice model (about 90 MB) downloads once.';
-    }
-    else {
-        const voices = speechSynthesis.getVoices();
-        $('voice').replaceChildren(opt('', 'System default', !C.voice), ...voices.map((v) => opt(v.name, `${v.name} (${v.lang})`, v.name === C.voice)));
-        giftOptions.push(...voices.map((v) => opt(v.name, `${v.name} (${v.lang})`, v.name === C.giftVoice)));
-        $('engineNote').textContent = '';
-    }
-    $('giftVoice').replaceChildren(...giftOptions);
-}
-loadVoices();
-speechSynthesis.onvoiceschanged = loadVoices;
-fetch('/api/kokoro/voices').then((r) => r.json()).then((v) => { kokoroVoices = v; loadVoices(); });
-$('engine').onchange = () => { C.engine = select('engine').value; playback.retryKokoro(); persist(); loadVoices(); };
-$('voice').onchange = () => { C[C.engine === 'kokoro' ? 'kokoroVoice' : 'voice'] = select('voice').value; persist(); };
-$('giftVoice').onchange = () => { C[C.engine === 'kokoro' ? 'giftKokoroVoice' : 'giftVoice'] = select('giftVoice').value; persist(); };
-for (const [id, key, out] of [['rate', 'rate', 'rateV'], ['vol', 'vol', 'volV']]) {
-    input(id).value = String(C[key]);
-    $(out).textContent = String(C[key]);
-    $(id).oninput = () => { C[key] = Number(input(id).value); $(out).textContent = String(C[key]); persist(); };
-}
-// accounts (saved by themselves when you click out of a box)
-const FIELDS = ['tiktokUsername', 'youtubeHandle', 'youtubeApiKey', 'eulerApiKey', 'youtubePollSeconds'];
-function showConfig(c) {
-    myNames = { tiktok: c.tiktokUsername, youtube: c.youtubeHandle };
-    if (c.platform !== platform)
-        setPlatform(c.platform);
-    input('tiktokUsername').value = c.tiktokUsername;
-    input('youtubeHandle').value = c.youtubeHandle;
-    input('youtubePollSeconds').value = String(c.youtubePollSeconds);
-    input('youtubeApiKey').value = '';
-    input('eulerApiKey').value = '';
-    showKeyState('youtubeApiKey', 'ytKeyState', c.has_youtubeApiKey);
-    showKeyState('eulerApiKey', 'euKeyState', c.has_eulerApiKey);
-    showPollHint();
-}
-// A saved key is never sent back to the browser, so show dots in the empty box to prove one is stored.
-function showKeyState(inputId, labelId, has) {
-    input(inputId).placeholder = has ? '••••••••••••••••••••  saved (type a new key to replace it)' : 'Paste your key here';
-    $(labelId).textContent = has ? '✓ saved' : '(not set)';
-    $(labelId).style.color = has ? 'var(--ok)' : '';
-}
-// YouTube chat polling costs about 5 quota units per check, and the free quota is 10,000 units a day.
-function showPollHint() {
-    const s = Math.max(3, Number(input('youtubePollSeconds').value) || 8);
-    const hours = Math.round((10000 * s) / 18000 * 10) / 10;
-    $('pollHint').textContent = `About ${hours} hours of live per day on the free quota. Lower = faster voice, fewer hours.`;
-}
-$('youtubePollSeconds').oninput = showPollHint;
-// Save only edited fields. Never replace a newer input with an older response.
-const accountEdits = new Set();
-let accountWrites = Promise.resolve();
-function saveAccounts() {
-    accountWrites = accountWrites.then(async () => {
-        if (!accountEdits.size)
-            return;
-        const edits = Object.fromEntries([...accountEdits].map((f) => [f, input(f).value]));
-        try {
-            const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edits) });
-            if (!r.ok)
-                throw new Error('server said ' + r.status);
-            const config = await r.json();
-            myNames = { tiktok: config.tiktokUsername, youtube: config.youtubeHandle };
-            for (const [field, value] of Object.entries(edits)) {
-                if (input(field).value !== value)
-                    continue;
-                accountEdits.delete(field);
-                if (field.endsWith('ApiKey')) {
-                    input(field).value = '';
-                    showKeyState(field, field === 'youtubeApiKey' ? 'ytKeyState' : 'euKeyState', config['has_' + field]);
-                }
-                else
-                    input(field).value = config[field];
-            }
-            showPollHint();
-            accountError = '';
-            setSaveState(dirty || saving ? 'Saving...' : '✓ Accounts saved ' + timeNow());
-        }
-        catch (err) {
-            accountError = 'Accounts not saved. ' + errorMessage(err);
-            setSaveState();
-            clog('error', 'app', accountError);
-        }
-    });
-    return accountWrites;
-}
-FIELDS.forEach((f) => $(f).addEventListener('change', () => { accountEdits.add(f); saveAccounts(); }));
-// ---------- sound effects UI ----------
-const COMMON_GIFTS = ['Rose', 'TikTok', 'Finger Heart', 'Heart Me', 'GG', 'Ice Cream Cone', 'Doughnut', 'Hand Hearts', 'Perfume',
-    'Corgi', 'Money Gun', 'Swan', 'Train', 'Lion', 'Universe', 'Galaxy', 'Rosa', 'Drama Queen', 'Sports Car', 'Interstellar'];
-let library = []; // your files in the sounds folder
-let catalog = []; // full TikTok gift list, cached by the server after a TikTok connect
-function refreshGiftNames() {
-    const names = new Set([...COMMON_GIFTS, ...catalog.map((g) => g.name), ...settings.tiktok.seenGifts]);
-    $('giftNames').replaceChildren(...[...names].sort((a, b) => a.localeCompare(b)).map((n) => el('option', { value: n })));
-    $('giftNote').textContent = catalog.length ? `${catalog.length} TikTok gifts loaded. Click the Gift name box to pick one.`
-        : 'Gifts people send you appear in the Gift name box as you receive them. You can also type any gift name.';
-}
-function rememberGift(name) {
-    const seen = settings.tiktok.seenGifts;
-    if (!name || seen.includes(name))
-        return;
-    seen.push(name);
-    if (seen.length > 300)
-        seen.shift();
-    persist();
-    refreshGiftNames();
-}
-function soundSelect(value, onchange) {
-    const group = (label, items) => el('optgroup', { label }, ...items);
-    const sel = el('select', {}, opt('', 'No sound', value === ''), group('Built-in', Object.entries(BUILTIN).map(([id, d]) => opt(id, d.label, id === value))));
-    if (library.length)
-        sel.append(group('Your files', library.map((f) => opt(f, f, f === value))));
-    if (value && !value.startsWith('builtin:') && !library.includes(value))
-        sel.append(opt(value, `${value} (file missing)`, true));
-    sel.onchange = () => onchange(sel.value);
-    return sel;
-}
-function giftRow(r, i) {
-    const name = el('input', { type: 'text', value: r.name, placeholder: 'Gift name, e.g. Rose' });
-    name.setAttribute('list', 'giftNames');
-    name.oninput = () => { r.name = name.value; persist(); };
-    const speak = el('input', { type: 'checkbox', checked: r.speak });
-    speak.onchange = () => { r.speak = speak.checked; persist(); };
-    const tpl = el('input', { type: 'text', value: r.tpl || '', placeholder: 'Message (optional)' });
-    tpl.oninput = () => { r.tpl = tpl.value; persist(); };
-    return el('div', { className: 'grow' }, name, soundSelect(r.sound, (v) => { r.sound = v; persist(); }), el('button', { className: 'small', textContent: 'Play', onclick: () => enqueue('', RANK.system, r.sound) }), el('label', { className: 'chk' }, speak, 'Say it aloud'), tpl, el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', platform: 'tiktok', giftName: r.name || 'Rose', owner: previewOwner }) }), el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings.tiktok.giftRules.splice(i, 1); persist(); renderSounds(); } }));
-}
-function renderSounds() {
-    $('soundLib').replaceChildren(...library.map((f) => el('div', { className: 'item' }, el('span', { className: 'name', textContent: f }), el('button', { className: 'small', textContent: 'Play', onclick: () => enqueue('', RANK.system, f) }), el('button', { className: 'small', textContent: 'Delete', onclick: async () => {
-            if (!confirm(`Delete "${f}"? Anything using it will go silent.`))
-                return;
-            await fetch('/api/sounds/' + encodeURIComponent(f), { method: 'DELETE' });
-            loadLibrary();
-        } }))));
-    const rules = settings[platform].rules;
-    $('kindSounds').replaceChildren(...Object.entries(KINDS[platform]).map(([k, meta]) => el('div', { className: 'krow' }, el('span', { textContent: meta.label }), soundSelect(rules[k].sound, (v) => { rules[k].sound = v; persist(); }), el('button', { className: 'small', textContent: 'Play', onclick: () => enqueue('', RANK.system, rules[k].sound) }))));
-    $('giftRules').replaceChildren(...settings.tiktok.giftRules.map(giftRow));
-    renderTiers();
-}
-const TIER_HELP = {
-    tiktok: 'Counts the total diamonds of one gift or one tap streak: 115 Roses (1 diamond each) is 115, and 5 Galaxies (1,000 each) is 5,000. The highest tier reached wins, but only for gifts that have no row of their own under "Sound for a specific gift". A gift with its own row, like Money Gun, always uses that row, however much it is worth. Use {total} in the message for the diamond count.',
-    youtube: 'Counts a Super Chat or Super Sticker amount as a plain number in your channel\'s currency (a £5.00 Super Chat is 5). Each Super Chat is its own event, so two £5 Super Chats are not added together. Use {total} in the message for the amount.',
-};
-function tierRow(t, i) {
-    const unit = platform === 'tiktok' ? 'diamonds' : 'in your currency';
-    const min = el('input', { type: 'number', min: '1', value: String(t.min || ''), placeholder: platform === 'tiktok' ? '100' : '25' });
-    min.oninput = () => { t.min = Number(min.value) || 0; persist(); };
-    const speak = el('input', { type: 'checkbox', checked: t.speak });
-    speak.onchange = () => { t.speak = speak.checked; persist(); };
-    const tpl = el('input', { type: 'text', value: t.tpl || '', placeholder: 'e.g. Wow {user}, thank you so much!' });
-    tpl.oninput = () => { t.tpl = tpl.value; persist(); };
-    return el('div', { className: 'trow' }, el('div', { className: 'at' }, 'At least', min, unit), soundSelect(t.sound, (v) => { t.sound = v; persist(); }), el('button', { className: 'small', textContent: 'Play', onclick: () => enqueue('', RANK.system, t.sound) }), el('label', { className: 'chk' }, speak, 'Say it aloud'), tpl, el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', platform, giftName: 'Rose', total: Number(t.min) || 1, owner: previewOwner }) }), el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings[platform].tiers.splice(i, 1); persist(); renderTiers(); } }));
-}
-function renderTiers() {
-    $('tierHint').textContent = TIER_HELP[platform];
-    $('tierRules').replaceChildren(...settings[platform].tiers.map(tierRow));
-}
-$('addTier').onclick = () => {
-    settings[platform].tiers.push({ min: platform === 'tiktok' ? 100 : 25, sound: 'builtin:fanfare', speak: true, tpl: 'Wow {user}, thank you so much!' });
-    persist();
-    renderTiers();
-};
-const loadLibrary = () => fetch('/api/sounds').then((r) => r.json()).then((l) => { library = l; renderSounds(); });
-$('addSound').onclick = () => $('soundFiles').click();
-$('soundFiles').onchange = async () => {
-    const files = [...(input('soundFiles').files || [])], problems = [];
-    for (const f of files) {
-        const r = await fetch('/api/sounds?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
-        if (!r.ok)
-            problems.push(`${f.name}: ${r.status === 413 ? 'too big (10 MB max)' : (await r.json().catch(() => ({}))).error || 'upload failed'}`);
-    }
-    input('soundFiles').value = '';
-    $('soundNote').textContent = problems.length ? problems.join(' ') : `Added ${files.length} file${files.length > 1 ? 's' : ''}.`;
-    if (problems.length)
-        clog('error', 'sound', problems.join(' '));
-    loadLibrary();
-};
-$('addGift').onclick = () => {
-    settings.tiktok.giftRules.push({ name: '', sound: 'builtin:sparkle', speak: true, tpl: '' });
-    persist();
-    renderSounds();
-    $('giftRules').lastElementChild?.querySelector('input')?.focus();
-};
-input('sfxVol').value = String(C.sfxVol);
-$('sfxV').textContent = String(C.sfxVol);
-$('sfxVol').oninput = () => { C.sfxVol = Number(input('sfxVol').value); $('sfxV').textContent = String(C.sfxVol); persist(); };
-refreshGiftNames();
-loadLibrary();
-fetch('/api/gifts').then((r) => r.json()).then((g) => { catalog = g; refreshGiftNames(); });
 // ---------- links to get the API keys, shown right in the status box when a key is the problem ----------
 const LINKS = {
     ytApi: ['Turn on YouTube API', 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', true],
@@ -720,12 +303,7 @@ setInterval(() => {
     pump();
     trimLogs();
     activity.trim();
-    const cutoff = Date.now() - HISTORY_MS;
-    for (const [key, at] of lastSpoke) {
-        if (at >= cutoff)
-            break;
-        lastSpoke.delete(key);
-    }
+    trimCooldowns();
 }, 1000);
 // ---------- navigation: Live, Messages, Sound & voice, Accounts, Log ----------
 function showPanel(name) {
@@ -740,28 +318,7 @@ document.querySelectorAll('.nav button').forEach((b) => (b.onclick = () => showP
 const savedPanel = localStorage.getItem('livevoice-panel') || 'live';
 showPanel(['live', 'messages', 'audio', 'accounts', 'log'].includes(savedPanel) ? savedPanel : 'live');
 // ---------- start: show the saved platform, then listen to the server ----------
-try {
-    const response = await fetch('/api/config', { cache: 'no-store' });
-    if (!response.ok)
-        throw new Error('Cannot read local accounts.');
-    const config = await response.json();
-    if (config.testMode) {
-        document.title = 'TEST · StreamSay';
-        $('saveState').before(el('strong', { textContent: 'TEST · Separate accounts and settings' }));
-    }
-    setPlatform(config.platform);
-    showConfig(config);
-}
-catch {
-    // An empty form must not imply that the saved keys are gone.
-    for (const field of FIELDS)
-        input(field).disabled = true;
-    for (const label of ['ytKeyState', 'euKeyState'])
-        $(label).textContent = 'Unavailable';
-    accountError = 'Could not load accounts. Check the local app and reload this tab.';
-    setSaveState();
-    setPlatform(platform);
-}
+setPlatform(await loadAccounts(platform));
 // If the page is newer than the running server (after an update), say so instead of failing quietly.
 const NEEDS_SERVER_VERSION = 9;
 fetch('/api/version').then((r) => (r.ok ? r.json() : { version: 0 })).catch(() => ({ version: 0 }))
@@ -806,7 +363,7 @@ es.onmessage = (m) => {
         }
         if (stop) {
             clearPlayback();
-            lastSpoke.clear();
+            resetCooldowns();
         }
         const busy = ['connecting', 'connected'].includes(d.state);
         if (busy && d.platform && platform !== d.platform)
@@ -820,10 +377,8 @@ es.onmessage = (m) => {
         live.pulse = d;
         renderLive();
     }
-    else if (d.type === 'gifts') {
-        catalog = d.gifts;
-        refreshGiftNames();
-    }
+    else if (d.type === 'gifts')
+        setCatalog(d.gifts);
     else if (d.type === 'log')
         receiveLog(d.entry);
     else if (d.type === 'logcleared')

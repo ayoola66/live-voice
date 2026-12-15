@@ -70,7 +70,7 @@ const loadKokoro = registerVoice(app);
 
 const setStatus: SetStatus = (state, platform, message, owner = null) => {
   status = { state, platform, message, owner };
-  console.log(`[${platform || '-'}] ${state}: ${message}`);
+  console.log(`[${platform || '-'}] ${state}`);
   push('status', status);
   log(state === 'error' ? 'error' : state === 'connected' ? 'ok' : 'info', platform || 'app', message);
 };

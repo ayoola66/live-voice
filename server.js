@@ -67,7 +67,7 @@ const storage = (0, storage_1.registerStorage)(app, DATA_DIR, testMode, push, lo
 const loadKokoro = (0, voice_1.registerVoice)(app);
 const setStatus = (state, platform, message, owner = null) => {
     status = { state, platform, message, owner };
-    console.log(`[${platform || '-'}] ${state}: ${message}`);
+    console.log(`[${platform || '-'}] ${state}`);
     push('status', status);
     log(state === 'error' ? 'error' : state === 'connected' ? 'ok' : 'info', platform || 'app', message);
 };

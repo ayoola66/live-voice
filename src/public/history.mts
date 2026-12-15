@@ -49,7 +49,8 @@ export class HistoryView<T extends { t: number }> {
     page.items.unshift(item);
     this.count++;
     if (this.count > MAX_HISTORY_ROWS) this.trim();
-    this.frame ??= requestAnimationFrame(() => {
+    if (this.frame !== undefined) return;
+    this.frame = requestAnimationFrame(() => {
       this.frame = undefined;
       const fragment = document.createDocumentFragment();
       for (const p of this.pages) {

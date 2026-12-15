@@ -201,7 +201,7 @@ Under **Messages** you set what is said for each kind of event. You can use `{us
 
 **Skip nameless people.** Names like `user68465466`, emoji-only names and names in letters the voice cannot say (such as Arabic or Chinese) are not read. A gift from them is still thanked, as "friend".
 
-**Fancy names.** Names written in fancy fonts, like 𝓔𝓵𝓵𝓪, Ｅｌｌａ or ⓔⓛⓛⓐ, are turned back into plain letters and read as "Ella". The Log tab shows what was converted.
+**Fancy names.** Names written in fancy fonts, like 𝓔𝓵𝓵𝓪, Ｅｌｌａ or ⓔⓛⓛⓐ, are turned back into plain letters and read as "Ella".
 
 **Skip repeated comments.** The same person sending the same comment again within 5 minutes is read once.
 
@@ -217,7 +217,7 @@ The four numbers are in the "Shares and gift rushes" card under Messages. Put 0 
 
 ## Sound and voice
 
-- **Voice.** The default is Kokoro, a free natural voice that runs on your computer. The first spoken line is slow because it downloads the voice model once (about 90 MB). After that it works offline. If Kokoro cannot load, StreamSay uses your browser's voice and the Log tab says why. Set **Gift voice** to give gifts and gift rushes a separate voice, or leave it on **Use default voice**.
+- **Voice.** The default is Kokoro, a free natural voice that runs on your computer. The first spoken line is slow because it downloads the voice model once (about 90 MB). After that it works offline. If Kokoro cannot load, StreamSay uses your browser's voice and the Log tab records the fallback category. Set **Gift voice** to give gifts and gift rushes a separate voice, or leave it on **Use default voice**.
 - **Sound effects.** Under Sound & voice you can add your own mp3, wav, ogg or m4a files (up to 10 MB each) and pick one for each kind of event. The sound plays first, then the spoken line. Five built-in sounds work without any files.
 - **Gifts with their own sound.** Add a row for one specific gift (Rose, Galaxy, Lion and so on) to give it its own sound and message. The gift list fills in as gifts arrive, and the full list loads the first time you connect to a TikTok live.
 - **Big gifts.** Add a tier such as "at least 100 diamonds" to say something special for a bigger gift. On YouTube the number is the Super Chat amount in your currency.
@@ -232,7 +232,7 @@ The four numbers are in the "Shares and gift rushes" card under Messages. Put 0 
 - Your keys are saved only in `config.json` on your computer. The file is plain text and is ignored by Git. Keep it private.
 - Your YouTube key is sent to Google and your Euler Stream key is sent to Euler Stream, because that is what they are for. Nothing is sent to the author of StreamSay.
 - StreamSay does use the internet. It connects to TikTok or YouTube, TikTok connections are signed through Euler Stream, and the Kokoro voice model downloads once from Hugging Face.
-- Do not share your own folder by zipping it, because it holds your keys. Run `npm run pack` instead (Mac and Linux). It makes `../StreamSay-share.zip` without your keys, settings, log or sounds. Check what you stage before sharing code.
+- Do not share your own folder by zipping it, because it holds your keys. Run `bun run pack` instead (Mac and Linux). It makes `../StreamSay-share.zip` without your keys, settings, log or sounds. Check what you stage before sharing code.
 
 ## Where things are saved
 
@@ -243,9 +243,14 @@ Everything is in the StreamSay folder, next to `server.js`, so it survives a ref
 | `config.json` | usernames, API keys, YouTube check interval |
 | `settings.json` | messages, sounds, blocked words, voice, theme, waiting times. TikTok and YouTube each keep their own. |
 | `sounds/` | your sound files |
-| `streamsay.log` | recent diagnostic categories, capped at 2 MB. Earlier versions may have saved names and messages. Use **Clear log and file** to remove that history |
+| `streamsay-private.log` | recent diagnostic categories, capped at 2 MB. **Clear log and file** removes this file and the current Log view |
+| `.streamsay-recovery/` | local recovery key, encrypted snapshots and any encrypted damaged originals. Keep this entire folder private |
 
-To move to another computer, copy `config.json` and `settings.json` across. To start clean, delete them.
+Earlier versions may have left `streamsay.log` or `livevoice.log` containing names and comments. StreamSay leaves these files alone. Review them privately and remove them yourself if you no longer want them.
+
+On startup, StreamSay can restore malformed JSON from a verified local snapshot. It keeps the damaged original encrypted. Deleted files, unsupported formats and unverified backups are never automatically restored. If recovery fails, keep your files and check the original before editing. Anyone with access to both the recovery key and the copies can decrypt them.
+
+To move to another computer, copy `config.json` and `settings.json` across. For a fresh start, move those files and the private recovery folder to a safe location while StreamSay is closed.
 
 ## Updating
 
@@ -264,7 +269,7 @@ Download the new ZIP or run `git pull`, then start StreamSay again. The double-c
 | Windows blocks the file | More info, then Run anyway. |
 | "The server is older than this page" | Close StreamSay and start it again. |
 | Port 3000 is already in use | Mac or Linux: `PORT=3001 npm start`. Windows: `set PORT=3001` and then `npm start`. Then open http://localhost:3001 yourself. |
-| Something else | Open the **Log** tab, press **Copy log**, and review the summary before sharing. It includes timings and categories. The on-screen Log can contain names and comments. |
+| Something else | Open the **Log** tab, press **Copy log**, and review the summary before sharing. It includes timings and categories. Names and comments remain visible in Live activity. Diagnostic entries use fixed categories. |
 
 If you see **Settings changed elsewhere**, reload the older tab before editing again. The newer save on disk is protected. If StreamSay cannot read your settings, it disables saving until you fix the file and reload. Blank API key fields keep the existing keys.
 
@@ -276,6 +281,9 @@ If you see **Settings changed elsewhere**, reload the older tab before editing a
 - Install development dependencies with `bun install`. Run `bun run typecheck` and `bun run build` before testing. Commit the generated `server.js` and scripts in `lib/` and `public/` alongside the sources. GitHub checks that they match. The launchers use these files directly.
 - `bun run test` runs the tests in a temporary folder on a spare port. Your settings, keys and log stay separate.
 - Developers can run `bun qa/browser.ts` and open the printed URL in Chrome for automated playback checks. These simulate the audio devices and event stream. The normal Mac and Windows launchers do not need Bun.
+- In a Git checkout, install the pinned linter with `(cd .github/tools && bun ci --ignore-scripts)`, then use `bun run lint`. Run `bun .github/package.ts` to test a ZIP made from the staged tree.
+- Run `bun run endurance` to exercise eight hours of simulated event flow, sample retained heap and report CPU time. The clock is accelerated. This measures the grouping engine only. The replay cases in `qa/replays.json` use relative identity numbers and synthetic text.
+- Every bug fix needs a regression test. Reproduce the failure first and confirm the test passes with the fix. CI checks that runtime changes include test changes. Reviewers verify the assertions cover the actual bug.
 - The Test buttons on the Live tab send realistic events through the same rules, which is the quickest way to try a change.
 
 ## Notes

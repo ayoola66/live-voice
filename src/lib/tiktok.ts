@@ -1,5 +1,5 @@
 import { EventFlow, type TikTokActivity } from './flow';
-import { errorMessage } from './runtime';
+import { classifyError } from './errors';
 import type { Session, ProviderContext } from './sessions';
 
 // The launcher loads the connector via require on Node 20. TikTok has several
@@ -75,7 +75,7 @@ export async function connectTikTok(session: Session, context: ProviderContext) 
     conn.on(ControlEvent.ERROR, (e) => {
       if (session.abort.signal.aborted) return;
       if (session.ready && !conn.isConnected) return endSession(session, 'error', 'TikTok connection lost. Click Connect to retry.');
-      log('error', 'tiktok', `TikTok connection error: ${e?.info || e?.message || e}`);
+      log('error', 'tiktok', 'TikTok connection error: ' + classifyError(e, 'tiktok'));
     });
 
     const state = await conn.connect();
@@ -88,14 +88,14 @@ export async function connectTikTok(session: Session, context: ProviderContext) 
     for (const handle of startup) handle();
     startup.length = 0;
     try { saveGiftCatalog(conn.availableGifts); }
-    catch (err) { log('warn', 'tiktok', 'Could not cache the gift list: ' + errorMessage(err)); }
+    catch (err) { log('warn', 'tiktok', 'Could not cache the gift list: ' + classifyError(err, 'storage')); }
   } catch (err) {
-    const n = err instanceof Error ? err.name : '';
-    const reason = errorMessage(err);
-    const msg = /Offline/i.test(n) ? `@${username} is not live right now. Go live first, then connect.`
-      : /Business plan|PremiumFeature/i.test(`${n} ${reason}`) ? 'That step needs a paid Euler Stream plan. Try Connect again; if it keeps happening, remove the Euler key under Accounts.'
-      : /RateLimit/i.test(n) ? 'Rate limited by the signing service. Wait a few minutes, or add a free Euler Stream API key under Accounts.'
-      : `Could not connect: ${reason || n}`;
+    if (session.abort.signal.aborted) return;
+    const kind = classifyError(err, 'tiktok');
+    const msg = kind === 'offline' ? `@${username} is not live right now. Go live first, then connect.`
+      : kind === 'plan' ? 'That step needs a paid Euler Stream plan. Check your account and retry.'
+      : kind === 'rate' ? 'Rate limited by the signing service. Wait a few minutes, or add a free Euler Stream API key under Accounts.'
+      : 'Could not connect to TikTok. Check the username and connection, then retry.';
     endSession(session, 'error', msg);
   }
 }

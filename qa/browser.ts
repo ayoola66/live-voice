@@ -2,10 +2,21 @@
 // credentials, network providers or speakers are used by the test page.
 const root = import.meta.dir + '/../public/';
 const script = new Bun.Transpiler({ loader: 'ts' });
+const automated = process.env.GITHUB_ACTIONS === 'true' && Bun.argv.includes('--ci');
 const server = Bun.serve({
   hostname: '127.0.0.1', port: 34993,
   async fetch(req) {
     const path = new URL(req.url).pathname;
+    if (path === '/result' && req.method === 'POST') {
+      if (!automated) return new Response(null, {status:204});
+      if (req.headers.get('Origin') !== new URL(req.url).origin) return new Response(null,{status:403});
+      const report = await req.text();
+      console.log(report);
+      const ok = report.endsWith('All checks passed') && !report.includes('FAIL') &&
+        (report.match(/^PASS /gm)?.length ?? 0) >= 19;
+      setTimeout(() => process.exit(ok ? 0 : 1), 100);
+      return new Response(null,{status:204});
+    }
     if (path === '/qa') return new Response(
       '<title>StreamSay playback checks</title><h1>StreamSay playback checks</h1><pre>Running…</pre><iframe width="100%" height="540" src="/"></iframe>',
       { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
@@ -26,3 +37,11 @@ const server = Bun.serve({
   }
 });
 console.log(new URL('/qa', server.url).href);
+
+if (automated) {
+  const chrome = Bun.spawn(['google-chrome', '--headless', '--disable-gpu', '--no-first-run',
+    '--user-data-dir=' + process.env.RUNNER_TEMP + '/streamsay-chrome', '--window-size=1440,960',
+    new URL('/qa',server.url).href], {stderr:'inherit'});
+  process.on('exit', () => chrome.kill());
+  setTimeout(() => { console.error('Chrome did not report a result'); process.exit(1); }, 90000);
+}

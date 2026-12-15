@@ -1,0 +1,17 @@
+[
+  {
+    "name": "Recorded nine-gift sequence with a duplicate guest and two host identities",
+    "steps": [["gift",1],["gift",0],["gift",2],["gift",3],["gift",4],["gift",5],["gift",-1],["gift",6],["gift",1],["wait",3000]],
+    "expected": [["rush",7,9]]
+  },
+  {
+    "name": "Synthetic extension with a parked comment and repeated shares",
+    "steps": [["gift",0],["chat"],["share"],["wait",1000],["share"],["wait",5000]],
+    "expected": [["gift",0,1],["chat",0,0],["share",0,2]]
+  },
+  {
+    "name": "Synthetic disconnect drops pending work before the new viewer message",
+    "steps": [["gift",1],["chat"],["share"],["wait",500],["disconnect"],["chat"],["wait",6000]],
+    "expected": [["chat",0,0]]
+  }
+]

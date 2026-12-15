@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 
 import { SpeechProcess } from './speech-process';
-import { errorMessage } from './runtime';
+import { classifyError } from './errors';
 
 export function registerVoice(app: Express) {
   // ---- Kokoro: free natural voice that runs on this computer (optional) ----
@@ -21,7 +21,10 @@ export function registerVoice(app: Express) {
       const audio = await speech.request({ text, voice, speed }, controller.signal);
       if (!res.destroyed) res.type('audio/wav').send(audio);
     } catch (err) {
-      if (!res.destroyed) res.status(503).json({ error: 'Kokoro voice unavailable: ' + errorMessage(err) });
+      if (res.destroyed || controller.signal.aborted) return;
+      const kind = classifyError(err, 'voice');
+      if (kind === 'timeout') res.status(504).json({ error: 'Kokoro voice timed out' });
+      else res.status(503).json({ error: 'Kokoro voice unavailable' });
     } finally {
       res.off('close', abort);
     }

@@ -60,7 +60,13 @@ export function registerSessions(app: Express, storage: Storage, emit: Emit, pus
     const requestedAt = req.body.startedAt;
     const startedAt = Number.isFinite(requestedAt) && requestedAt > 0 ? Math.min(receivedAt, requestedAt) : receivedAt;
     const platform = req.body.platform === 'youtube' ? 'youtube' : 'tiktok';
-    if (storage.config.platform !== platform) storage.saveConfig({ ...storage.config, platform });
+    if (storage.config.platform !== platform) {
+      try { storage.saveConfig({ ...storage.config, platform }); }
+      catch {
+        log('error', 'app', 'Could not save accounts');
+        return res.status(500).json({ error: 'Cannot save the platform. Check config.json before restarting.' });
+      }
+    }
     stopSession();
     const session: Session = currentSession = { platform, owner: ownerToken(req.body.owner), cutoff: startedAt - HISTORY_WINDOW_MS, ready: false, abort: new AbortController() };
     res.json({ ok: true });

@@ -28,12 +28,12 @@ test.afterEach(() => test.mock.timers.reset());
 test('options: defaults, clamping, and off switches', () => {
   const d = normalizeOpts({});
   assert.deepEqual([d.shareWaitMs, d.powerShareAt, d.giftGatherMs, d.rushRecipients], [5000, 10, 3000, 3]);
-  const x = normalizeOpts({ shareWaitSec: 9999, powerShareAt: -4, giftGatherSec: 'abc', rushRecipients: 1, host: '@CoachAOG ' });
+  const x = normalizeOpts({ shareWaitSec: 9999, powerShareAt: -4, giftGatherSec: 'abc', rushRecipients: 1, host: '@HostOne ' });
   assert.equal(x.shareWaitMs, 60000);            // capped
   assert.equal(x.powerShareAt, 0);               // negative = off
   assert.equal(x.giftGatherMs, 3000);            // junk falls back to the default
   assert.equal(x.rushRecipients, 2);             // 1 would make every gift a rush
-  assert.equal(x.host, 'coachaog');
+  assert.equal(x.host, 'hostone');
   assert.equal(normalizeOpts({ shareWaitSec: 0 }).shareWaitMs, 0);
   assert.equal(normalizeOpts({ rushRecipients: 0 }).rushRecipients, 0);
   assert.equal(normalizeOpts(null).shareWaitMs, 5000);
@@ -189,9 +189,9 @@ test('rush: many gifts to the same person is not a rush', () => {
 });
 
 test('rush: the host counts once however it is written (no recipient, @username, or numeric id)', () => {
-  const t = setup({ host: 'CoachAOG' });
+  const t = setup({ host: 'HostOne' });
   t.flow.gift(gift('Ada'), nameOf);                                                       // nothing given
-  t.flow.gift({ ...gift('Ada'), toUser: { nickname: 'Coach', uniqueId: 'coachaog', userId: '777' } }, nameOf); // the host by username
+  t.flow.gift({ ...gift('Ada'), toUser: { nickname: 'Coach', uniqueId: 'hostone', userId: '777' } }, nameOf); // the host by username
   t.flow.gift({ ...gift('Ada'), toUser: { nickname: 'Coach', userId: '777' } }, nameOf); // the host by the id learned just now
   t.flow.gift(gift('Ada', { to: 'Maria' }), nameOf);
   t.tick(3000);
@@ -509,41 +509,55 @@ test('clear: also cancels the comment time limit', () => {
 });
 
 // ---------------------------------------------------------------- from the live log: the host was counted twice
-const hostGift = (to, extra = {}) => ({ ...gift('Burd D', { giftName: 'Finger Heart', diamonds: 5, type: 1, end: 1 }), ...(to ? { toUser: to } : {}), ...extra });
+const hostGift = (to, extra = {}) => ({ ...gift('Viewer A', { giftName: 'Finger Heart', diamonds: 5, type: 1, end: 1 }), ...(to ? { toUser: to } : {}), ...extra });
 const guest = (name) => ({ nickname: name, userId: 'g-' + name, uniqueId: name.toLowerCase().replace(/\W/g, '') });
 
-test('host: a nickname that is your username once emoji are stripped is you ("coachAOG🧼💡🧠" is coachaog)', () => {
-  const t = setup({ host: 'coachaog' });
+test('host: a nickname that is your username once emoji are stripped is you ("HostOne🧼💡🧠" is hostone)', () => {
+  const t = setup({ host: 'hostone' });
   t.flow.gift(hostGift(), nameOf);                                                                   // no recipient: you
-  t.flow.gift(hostGift({ nickname: 'coachAOG🧼💡🧠', userId: '777' }), nameOf);                       // you, by nickname
-  t.flow.gift(hostGift(guest('Sandy Page')), nameOf);
+  t.flow.gift(hostGift({ nickname: 'HostOne🧼💡🧠', userId: '777' }), nameOf);                       // you, by nickname
+  t.flow.gift(hostGift(guest('Guest B')), nameOf);
   t.tick(3000);
   assert.deepEqual(t.kinds(), ['gift', 'gift', 'gift']);   // you + Sandy = 2 people, not a rush
 });
 
-test('host: the exact sequence from the live log is 7 people, not 8', () => {
-  const t = setup({ host: 'coachaog' });
-  const to = [guest('Mrs Roberts'), undefined, guest('Sandy Page'), guest('Yolonda'), guest('latoyasandy'), guest('BMarie'),
-    { nickname: 'coachAOG🧼💡🧠', userId: '777' }, guest('blacbeautycurves88🇺🇸🇯🇲'), guest('Mrs Roberts')];
-  for (const x of to) t.flow.gift(hostGift(x), nameOf);
-  t.tick(3000);
-  assert.equal(t.out.length, 1);
-  assert.deepEqual([t.out[0].kind, t.out[0].recipients, t.out[0].count], ['rush', 7, 9]);
-});
+// 0 indicates the implicit host, -1 the same host with a decorated name.
+// Only the original sequence and relative identity relationships are retained.
+for (const { name, steps, expected } of require('../qa/replays.json')) {
+  test('replay: ' + name, () => {
+    const t = setup({ host: 'hostone' });
+    for (const [op, value] of steps) {
+      switch (op) {
+        case 'gift': {
+          const to = value === 0 ? undefined : value === -1
+            ? { nickname: 'HostOne✨', userId: 'host' } : guest('Guest ' + value);
+          t.flow.gift(hostGift(to), nameOf);
+          break;
+        }
+        case 'chat': t.flow.chat(chat('Viewer A'), nameOf, 'hello'); break;
+        case 'share': t.flow.share(share('Viewer A'), nameOf); break;
+        case 'wait': t.tick(value); break;
+        case 'disconnect': t.flow.clear(); break;
+        default: assert.fail('Unknown replay instruction');
+      }
+    }
+    assert.deepEqual(t.out.map(e => [e.kind, e.recipients || 0, e.count || e.shares || 0]), expected);
+  });
+}
 
 test('host: someone whose nickname only contains your name is a guest, not you', () => {
-  const t = setup({ host: 'coachaog' });
+  const t = setup({ host: 'hostone' });
   t.flow.gift(hostGift(), nameOf);
-  t.flow.gift(hostGift({ nickname: 'coachAOG fan 🔥', userId: '900' }), nameOf);
-  t.flow.gift(hostGift({ nickname: 'not coachaog', userId: '901' }), nameOf);
+  t.flow.gift(hostGift({ nickname: 'HostOne fan 🔥', userId: '900' }), nameOf);
+  t.flow.gift(hostGift({ nickname: 'not hostone', userId: '901' }), nameOf);
   t.tick(3000);
   assert.deepEqual(t.kinds(), ['rush']);                   // you + two different guests = 3 people
   assert.equal(t.out[0].recipients, 3);
 });
 
 test('host: once recognised by nickname, a later gift to that same id with no name is you too', () => {
-  const t = setup({ host: 'coachaog' });
-  t.flow.gift(hostGift({ nickname: 'coachAOG🧼💡🧠', userId: '777' }), nameOf);
+  const t = setup({ host: 'hostone' });
+  t.flow.gift(hostGift({ nickname: 'HostOne🧼💡🧠', userId: '777' }), nameOf);
   t.flow.gift(hostGift({ userId: '777' }), nameOf);
   t.flow.gift(hostGift(guest('Lena')), nameOf);
   t.tick(3000);
@@ -551,10 +565,10 @@ test('host: once recognised by nickname, a later gift to that same id with no na
 });
 
 test('host: the match works with or without @ and capitals in the setting, and does nothing when no host is set', () => {
-  for (const host of ['@CoachAOG', 'COACHAOG', ' coachaog ']) {
+  for (const host of ['@HostOne', 'HostOne', ' hostone ']) {
     const t = setup({ host });
     t.flow.gift(hostGift(), nameOf);
-    t.flow.gift(hostGift({ nickname: 'coachAOG🧼💡🧠', userId: '777' }), nameOf);
+    t.flow.gift(hostGift({ nickname: 'HostOne🧼💡🧠', userId: '777' }), nameOf);
     t.flow.gift(hostGift(guest('Lena')), nameOf);
     t.tick(3000);
     assert.deepEqual(t.kinds(), ['gift', 'gift', 'gift'], host);
@@ -562,19 +576,19 @@ test('host: the match works with or without @ and capitals in the setting, and d
   }
   const t = setup({ host: '' });                           // no username set: nothing can be matched, so the old behaviour
   t.flow.gift(hostGift(), nameOf);
-  t.flow.gift(hostGift({ nickname: 'coachAOG🧼💡🧠', userId: '777' }), nameOf);
+  t.flow.gift(hostGift({ nickname: 'HostOne🧼💡🧠', userId: '777' }), nameOf);
   t.flow.gift(hostGift(guest('Lena')), nameOf);
   t.tick(3000);
   assert.deepEqual(t.kinds(), ['rush']);
 });
 
 test('log: each new recipient is described once, saying whether it counted as you or a guest', () => {
-  const t = setup({ host: 'coachaog' });
-  const a = hostGift({ nickname: 'coachAOG🧼💡🧠', userId: '777', uniqueId: '' }), b = hostGift(guest('Lena'));
+  const t = setup({ host: 'hostone' });
+  const a = hostGift({ nickname: 'HostOne🧼💡🧠', userId: '777', uniqueId: '' }), b = hostGift(guest('Lena'));
   for (const d of [a, b, a, b, b]) t.flow.gift(d, nameOf);
   const notes = t.logs.filter((l) => /Gift recipient:/.test(l.msg)).map((l) => l.msg);
   assert.equal(notes.length, 2);
-  assert.match(notes[0], /coachAOG.*counted as you \(the host\)/);
+  assert.match(notes[0], /HostOne.*counted as you \(the host\)/);
   assert.match(notes[1], /Lena.*counted as a guest/);
   assert.equal(t.logs.filter((l) => /Gift recipient:/.test(l.msg)).length, 2);   // not repeated
   t.flow.clear(); t.flow.gift(a, nameOf);
@@ -582,7 +596,7 @@ test('log: each new recipient is described once, saying whether it counted as yo
 });
 
 test('log: a gift with no recipient at all adds no recipient line', () => {
-  const t = setup({ host: 'coachaog' });
+  const t = setup({ host: 'hostone' });
   t.flow.gift(hostGift(), nameOf);
   assert.equal(t.logs.filter((l) => /Gift recipient:/.test(l.msg)).length, 0);
 });

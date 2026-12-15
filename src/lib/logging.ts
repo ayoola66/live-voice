@@ -7,22 +7,26 @@ import type { Push, Log } from './runtime';
 import type { LogEntry } from '../contracts';
 
 export function registerLog(app: Express, DATA_DIR: string, push: Push) {
-  // ---- Log: recent entries in memory and diagnostic history in streamsay.log ----
-  const LOG_PATH = path.join(DATA_DIR, 'streamsay.log');
+  // ---- Log: recent entries in memory and diagnostic history in streamsay-private.log ----
+  const LOG_PATH = path.join(DATA_DIR, 'streamsay-private.log');
   const LOG_LEVELS = ['ok', 'info', 'skip', 'warn', 'error'];
   const LOG_WINDOW_MS = 5 * 60_000;
   const LOG_ENTRY_LIMIT = 5_000;
   const LOG_BYTES = 2_000_000;
   const logRun = randomUUID();
   const sources = new Set(['app', 'tiktok', 'youtube', 'voice', 'rules', 'sound']);
-  // Only fixed categories leave the five-minute view. Messages may include
+  // Only fixed categories enter the log. Messages may include
   // arbitrary audience text, handles, file names and provider error payloads.
   const categories = [
+    'Recovered config.json', 'Recovered settings.json', 'Recovery copy unavailable',
     'Speaking', 'Playing sound', 'Not spoken', 'Gift streak started', 'Gift recipient',
     'Gift rush', 'Gift', 'Share', 'Power share', 'Comment', 'Connected', 'Disconnected',
     'Could not connect', 'TikTok connection error', 'Chat unavailable', 'First chat check',
+    'Loading the Kokoro voice', 'Kokoro voice is ready', 'Kokoro voice could not load',
+    'YouTube lookup unavailable', 'Watching subscriber count', 'Subscriber count check failed',
     'Subscriber count', 'Kokoro voice', 'Browser voice', 'Speech timed out',
     'Could not save settings', 'Could not read settings', 'Could not save accounts',
+    'Blocked word', 'Fancy-font name', 'Settings not saved', 'Accounts not saved', 'The browser is blocking sound',
     'Muted', 'Unmuted', 'Rate limited', 'Skipped', 'Sound',
   ];
   let pendingLog: string[] = [];
@@ -41,7 +45,7 @@ export function registerLog(app: Express, DATA_DIR: string, push: Push) {
     const batch = pendingLog.join('');
     pendingLog = [];
     writing = appendBatch(batch)
-      .catch(() => console.warn('Could not write streamsay.log'))
+      .catch(() => console.warn('Could not write streamsay-private.log'))
       .finally(() => { writing = null; });
   }
   setInterval(flushLog, 250).unref();
@@ -54,11 +58,12 @@ export function registerLog(app: Express, DATA_DIR: string, push: Push) {
   }
   const log: Log = (level, src, msg) => {
     const message = String(msg).slice(0, 600);
+    const category = categories.find((label) => message.startsWith(label)) || 'Event';
     const entry: LogEntry = {
-      id: ++logId, t: Date.now(), msg: message,
+      id: ++logId, t: Date.now(), msg: category,
       level: LOG_LEVELS.includes(level) ? level as LogEntry['level'] : 'info',
       src: sources.has(src) ? src : 'app',
-      category: categories.find((label) => message.startsWith(label)) || 'Event',
+      category,
     };
     logs.push(entry);
     pruneLogs(entry.t);
@@ -80,7 +85,7 @@ export function registerLog(app: Express, DATA_DIR: string, push: Push) {
     // Wait for any in-flight append, then allow only post-clear entries to flush.
     clearing = Promise.resolve(writing).then(() => fs.promises.rm(LOG_PATH, { force: true }));
     try { await clearing; res.json({ ok: true }); }
-    catch { res.status(500).json({ error: 'Could not clear streamsay.log.' }); }
+    catch { res.status(500).json({ error: 'Could not clear streamsay-private.log.' }); }
     finally { clearing = null; }
   });
   return { log, logRun };

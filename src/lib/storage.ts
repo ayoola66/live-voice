@@ -2,7 +2,9 @@ import fs = require('node:fs');
 import path = require('node:path');
 import { createHash } from 'node:crypto';
 import type { Express } from 'express';
-import { errorMessage, type Push, type Log } from './runtime';
+import type { Push, Log } from './runtime';
+import { classifyError } from './errors';
+import { protectedFile } from './recovery';
 import type { Platform, PublicConfig } from '../contracts';
 import { validSettings } from './validation';
 
@@ -34,25 +36,30 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
   };
   const SECRET_KEYS = ['youtubeApiKey', 'eulerApiKey'];
 
+  function validConfig(saved: unknown): saved is Partial<Config> {
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved) || 'schemaVersion' in saved) return false;
+    const value: Record<string, unknown> = { ...DEFAULTS, ...saved };
+    return (value.platform === 'tiktok' || value.platform === 'youtube') &&
+      ['tiktokUsername', 'youtubeHandle', ...SECRET_KEYS].every(k => typeof value[k] === 'string');
+  }
+
+  const accounts = protectedFile(CONFIG_PATH, validConfig, log);
   function loadConfig(): Config {
     try {
       const saved = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
-      if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error();
+      if (!validConfig(saved)) throw new Error();
       const value = { ...DEFAULTS, ...saved };
-      if (!['tiktok', 'youtube'].includes(value.platform) ||
-          ['tiktokUsername', 'youtubeHandle', ...SECRET_KEYS].some(k => typeof value[k] !== 'string')) throw new Error();
       value.youtubePollSeconds = Math.min(60, Math.max(3, Number(value.youtubePollSeconds) || 8));
       return value;
     } catch (err) {
-      if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return { ...DEFAULTS };
+      if (classifyError(err, 'storage') === 'missing') return { ...DEFAULTS };
       throw new Error('Cannot read config.json. Check the original file before restarting StreamSay. No keys were changed.');
     }
   }
   let config = loadConfig();
   function saveConfig(next: Config) {
-    const tmp = CONFIG_PATH + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, CONFIG_PATH);
+    if (JSON.stringify(loadConfig()) !== JSON.stringify(config)) throw new Error('Accounts changed on disk. Restart before editing.');
+    accounts.write(next);
     config = next;
   }
   // Explicitly select public fields. New private settings stay local by default.
@@ -68,12 +75,13 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
 
   // ---- Settings (what to say, sounds, voice, per platform): saved on disk, not only in the browser ----
   const SETTINGS_PATH = path.join(DATA_DIR, 'settings.json');
+  const preferences = protectedFile(SETTINGS_PATH, validSettings, log);
   const revisionOf = (settings: Settings | null) => createHash('sha256').update(JSON.stringify(settings)).digest('hex');
   function readSettings(): Settings | null {
     let raw: string;
     try { raw = fs.readFileSync(SETTINGS_PATH, 'utf8'); }
     catch (err) {
-      if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return null; // only a missing file is first run
+      if (classifyError(err, 'storage') === 'missing') return null; // only a missing file is first run
       throw err;
     }
     const settings = JSON.parse(raw);
@@ -89,11 +97,6 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
   function burstSettings() {
     if (Date.now() - burstCache.at > 1000) burstCache = { at: Date.now(), value: loadSettings()?.tiktok?.bursts || {} };
     return burstCache.value;
-  }
-  function saveSettings(s: Settings) {
-    const tmp = SETTINGS_PATH + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
-    fs.renameSync(tmp, SETTINGS_PATH); // never leave a half-written file
   }
   // ---- TikTok gift catalog: only available while a live is running, so it is cached on disk ----
   const GIFT_CACHE_PATH = path.join(DATA_DIR, 'gifts-cache.json');
@@ -124,7 +127,11 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
       Object.assign(next, { [k]: value });
     }
     next.youtubePollSeconds = Math.min(60, Math.max(3, Number(next.youtubePollSeconds) || 8));
-    saveConfig(next);
+    try { saveConfig(next); }
+    catch (err) {
+      log('error', 'app', 'Could not save accounts: ' + classifyError(err, 'storage'));
+      return res.status(500).json({ error: 'Cannot save accounts. Check config.json before restarting.' });
+    }
     res.json(publicConfig());
   });
   app.get('/api/settings', (req, res) => {
@@ -133,7 +140,7 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
       const current = readSettings();
       res.set('X-Settings-Revision', revisionOf(current)).json(current);
     } catch (err) {
-      log('error', 'app', `Could not read settings.json: ${errorMessage(err)}`);
+      log('error', 'app', `Could not read settings.json: ${classifyError(err, 'storage')}`);
       res.status(500).json({ error: 'Cannot read settings.json. Check the file and reload.' });
     }
   });
@@ -144,11 +151,11 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
     try {
       // No await between compare and rename. A second tab cannot interleave a write.
       if (expected !== revisionOf(readSettings())) return res.status(409).json({ error: 'Settings changed elsewhere. Reload before editing.' });
-      saveSettings(req.body);
+      preferences.write(req.body);
       burstCache.at = 0;
       res.set('X-Settings-Revision', revisionOf(req.body)).json({ ok: true, at: Date.now() });
     }
-    catch (err) { log('error', 'app', `Could not save settings.json: ${errorMessage(err)}`); res.status(500).json({ error: errorMessage(err) }); }
+    catch (err) { log('error', 'app', `Could not save settings.json: ${classifyError(err, 'storage')}`); res.status(500).json({ error: classifyError(err, 'storage') }); }
   });
   app.get('/api/gifts', (req, res) => res.json(loadGiftCatalog()));
 

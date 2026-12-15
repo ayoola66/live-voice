@@ -53,6 +53,12 @@ async function run() {
     if (performance.now() > 10_000) return check('App did not initialise', false);
     return nativeTimeout(run, 50);
   }
+  const nativeFetch = window.fetch.bind(window);
+  let diagnostics = '';
+  window.fetch = (url, init) => {
+    if (url === '/api/log' && init?.body) diagnostics += String(init.body);
+    return nativeFetch(url, init);
+  };
   clickControl('[data-nav="audio"]');
   const select = document.querySelector<HTMLSelectElement>('#kindSounds select')!;
   select.value = 'builtin:chime';
@@ -80,6 +86,7 @@ async function run() {
   advance();
   check('No delayed welcome after unmute', idle() && notes === before && voices === 0);
   for (const user of ['Sam', 'Jo']) send({ type: 'event', simulated: true, platform: 'tiktok', kind: 'follow', user });
+  check('Diagnostic requests omit audience names', diagnostics.includes('Speaking') && !diagnostics.includes('Sam'));
   check('First voice holds second in queue', voices === 1 && control('#queueInfo').textContent === 'Queue: 1');
   advance();
   check('Stalled speech cancelled and queue resumed', voices === 2 && cancels > 0);
@@ -113,6 +120,20 @@ async function run() {
   check('Active stream locks the platform selector', document.querySelector<HTMLButtonElement>('[data-p="youtube"]')!.disabled);
   stream.onerror!(new Event('error'));
   check('Stream loss displays reconnecting', /Reconnecting/.test(control('#pillText').textContent!));
+  // Exercise failed reads independently of the already-loaded preferences.
+  let writes = 0;
+  window.fetch = async (url, init) => {
+    if (url !== '/api/settings') return nativeFetch(url, init);
+    if (init?.method === 'PUT') writes++;
+    return Response.json({error:'Simulated disk error'}, {status:500});
+  };
+  const {loadPreferences} = await import('/preferences.mjs');
+  const failed = await loadPreferences();
+  failed.persist();
+  await failed.saveSettings();
+  check('Failed settings read disables writes', writes === 0 && control('#saveState').textContent!.includes('Saving disabled'));
+  window.fetch = nativeFetch;
   report.textContent += report.textContent.includes('FAIL') ? '\nFAILED' : '\nAll checks passed';
+  await fetch('/result', { method: 'POST', body: report.textContent });
 }
 addEventListener('load', run);

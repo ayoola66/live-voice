@@ -63,12 +63,12 @@ document.querySelectorAll<HTMLButtonElement>('#logFilter button').forEach((b) =>
   view.reset(logEntries, e => logFilter !== 'problems' || isProblem(e.level));
 }));
 $('logClear').onclick = async () => {
-  if (!confirm('Clear the Log in all tabs and delete streamsay.log from this computer?')) return;
+  if (!confirm('Clear the Log in all tabs and delete streamsay-private.log from this computer?')) return;
   try {
     const result = await fetch('/api/log', { method: 'DELETE' });
     if (!result.ok) throw new Error();
-    $('logNote').textContent = 'Cleared the Log and streamsay.log.';
-  } catch { $('logNote').textContent = 'Could not confirm deletion. Check streamsay.log.'; }
+    $('logNote').textContent = 'Cleared the Log and streamsay-private.log.';
+  } catch { $('logNote').textContent = 'Could not confirm deletion. Check streamsay-private.log.'; }
 };
 $('logCopy').onclick = async () => {
   trimLogs();

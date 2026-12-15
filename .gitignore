@@ -8,3 +8,8 @@ settings.json.tmp
 livevoice.log
 .DS_Store
 streamsay.log
+
+.streamsay-recovery/
+streamsay-private.log
+config.json.*.tmp
+settings.json.*.tmp

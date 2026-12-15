@@ -10,8 +10,9 @@ const letterAt = (cp, base, upper) => String.fromCharCode((upper ? 65 : 97) + cp
 // "𝓔𝓵𝓵𝓪", "Ｅｌｌａ", "ⓔⓛⓛⓐ", "🅴🅻🅻🅰" and "ᴇʟʟᴀ" all become "Ella". Anything with no plain-letter form is left as it was.
 export function foldFancy(input) {
     let s = String(input ?? '').normalize('NFKC'); // math bold/script/double-struck, fullwidth, circled, squared, superscript...
-    s = s.replace(/[​-‏‪-‮⁠-⁤﻿­]/g, ''); // invisible characters
-    s = s.replace(/[̀-ͯ҃-҉⃐-⃿︠-︯]/g, ''); // stacked or struck-through marks that did not join a letter
+    s = s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\u00ad]/g, ''); // invisible characters
+    // biome-ignore lint/suspicious/noMisleadingCharacterClass: strip individual combining code points after normalization, not complete graphemes.
+    s = s.replace(/[\u0300-\u036f\u0483-\u0489\u20d0-\u20ff\ufe20-\ufe2f]/g, ''); // stacked or struck-through marks that did not join a letter
     let out = '';
     for (const ch of s) {
         const cp = ch.codePointAt(0);

@@ -117,31 +117,41 @@ const approved = [
   'tsconfig.server.json',
 ];
 
-const root = dirname(import.meta.dir);
-const parent = dirname(root);
-const work = mkdtempSync(join(parent, '.streamsay-pack-'));
-const target = join(parent, 'StreamSay-share.zip');
-try {
-  for (const path of approved) {
-    let directory = root;
-    for (const part of path.split('/').slice(0, -1)) {
-      directory = join(directory, part);
-      if (!lstatSync(directory).isDirectory()) throw new Error('Expected regular directory for ' + path);
+export async function pack(root: string, target: string) {
+  const parent = dirname(target);
+  const work = mkdtempSync(join(parent, '.streamsay-pack-'));
+  try {
+    for (const path of approved) {
+      let directory = root;
+      for (const part of path.split('/').slice(0, -1)) {
+        directory = join(directory, part);
+        if (!lstatSync(directory).isDirectory()) throw new Error('Expected regular directory for ' + path);
+      }
+      const source = join(root, path);
+      if (!lstatSync(source).isFile()) throw new Error('Expected regular file for ' + path);
+      const fd = openSync(source, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        const stat = fstatSync(fd);
+        if (!stat.isFile() || stat.nlink !== 1) throw new Error('Refusing linked or non-file entry ' + path);
+        const copy = join(work, path);
+        mkdirSync(dirname(copy), { recursive: true });
+        const data = readFileSync(fd);
+        // Reject pasted account credentials even inside an approved source or document.
+        if (/\b(?:euler[_-]?api[_-]?key|youtube[_-]?api[_-]?key)["']?\s*[:=]\s*["'`]?[-a-zA-Z0-9_./+=]{26,}/i.test(data.toString())) {
+          throw new Error('Possible embedded API key in ' + path);
+        }
+        writeFileSync(copy, data, { flag: 'wx' });
+      } finally { closeSync(fd); }
     }
-    const source = join(root, path);
-    if (!lstatSync(source).isFile()) throw new Error('Expected regular file for ' + path);
-    const fd = openSync(source, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      const stat = fstatSync(fd);
-      if (!stat.isFile() || stat.nlink !== 1) throw new Error('Refusing linked or non-file entry ' + path);
-      const copy = join(work, path);
-      mkdirSync(dirname(copy), { recursive: true });
-      writeFileSync(copy, readFileSync(fd), { flag: 'wx' });
-    } finally { closeSync(fd); }
-  }
-  chmodSync(join(work,'start-mac.command'), 0o755);
-  chmodSync(join(work,'Start StreamSay.app/Contents/MacOS/launch-streamsay'), 0o755);
-  await $`zip -q -X release.zip ${approved}`.cwd(work);
-  renameSync(join(work,'release.zip'), target);
-  console.log('Created ../StreamSay-share.zip from', approved.length, 'approved files');
-} finally { rmSync(work, { recursive: true, force: true }); }
+    chmodSync(join(work,'start-mac.command'), 0o755);
+    chmodSync(join(work,'Start StreamSay.app/Contents/MacOS/launch-streamsay'), 0o755);
+    await $`zip -q -X release.zip ${approved}`.cwd(work);
+    renameSync(join(work,'release.zip'), target);
+    console.log('Created', target, 'from', approved.length, 'approved files');
+  } finally { rmSync(work, { recursive: true, force: true }); }
+}
+
+if (import.meta.main) {
+  const root = dirname(import.meta.dir);
+  await pack(root, join(dirname(root), 'StreamSay-share.zip'));
+}

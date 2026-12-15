@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, renameSync, symlinkSync, unlinkSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
+import { buildDownload, verifyDownload } from './download';
 
 const dir = mkdtempSync(join(tmpdir(), 'streamsay-distribution-'));
 try {
@@ -16,9 +17,27 @@ try {
     'qa/private-notes.txt','public/.env','src/lib/private.log','docs/videos/local.png','test/data/config.json']) {
     await Bun.write(join(app,path), 'distribution test only');
   }
+  const tag = 'v' + (await Bun.file(join(app,'package.json')).json()).version;
+  const download = join(dir, 'StreamSay.zip');
+  const sample = 'synthetic-' + 'Z'.repeat(36);
+  await Bun.write(join(app,'config.json'), JSON.stringify({eulerApiKey: sample}));
+  await buildDownload(app, download, tag);
+  await assert.rejects(buildDownload(app, join(dir,'wrong.zip'), tag + '-wrong'), /Release tag/);
+  const readme = join(app,'README.md');
+  const clean = await Bun.file(readme).text();
+  await Bun.write(readme, clean + JSON.stringify({eulerApiKey: sample}));
+  await assert.rejects(buildDownload(app, download, tag), /Possible embedded API key/);
+  await Bun.write(readme, clean);
   await $`bun run pack`.cwd(app).quiet();
   const zip = join(dir, 'StreamSay-share.zip');
   await $`unzip -t ${zip}`.quiet();
+  await verifyDownload(download, zip);
+  const contents = await $`unzip -p ${zip}`.quiet();
+  assert(!contents.stdout.includes(sample), 'Local credential leaked');
+  const altered = join(dir,'altered.zip');
+  await $`cp ${zip} ${altered}`;
+  await $`zip -q ${altered} config.json`.cwd(app);
+  await assert.rejects(verifyDownload(download, altered), /Unexpected release files/);
   const files = (await $`unzip -Z1 ${zip}`.text()).trim().split('\n').filter(p => !p.endsWith('/')).sort();
   const folders = ['src','lib','public','test','qa','docs/videos'];
   const expected = ['.npmrc','LICENSE','README.md','SECURITY.md','package.json','package-lock.json',

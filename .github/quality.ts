@@ -7,7 +7,7 @@ for (const path of files) {
   assert(!/(^|\/)(config\.json(\.tmp)?|settings\.json(\.tmp)?|gifts-cache\.json|\.env(\..*)?|.*\.log|sounds\/.*)$/.test(path),
     'Remove local data from the tracked files: ' + path);
 }
-const app = await Bun.file('public/app.js').text();
+const app = await Bun.file('public/playback.mjs').text();
 // Sound previews must enter the queue. Only pump should call the raw audio function.
 const calls = app.match(/\bplaySound\s*\([^)]*\)/g)?.filter(call => !call.startsWith('playSound(id,'));
 assert.deepEqual(calls, ['playSound(sound, speak, signal)'], 'Review direct audio calls for lost cancellation signals');

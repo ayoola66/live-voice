@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "rootDir": "src", "outDir": ".", "module": "ESNext", "moduleResolution": "Bundler",
+    "target": "ES2022", "lib": ["ES2022","DOM","DOM.Iterable"], "types": [],
+    "skipLibCheck": true, "strict": true, "noEmitOnError": true, "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/public/**/*","src/contracts.d.ts"], "exclude": ["node_modules"]
+}

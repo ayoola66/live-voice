@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "rootDir": "src", "outDir": ".", "module": "Node16", "target": "ES2022",
+    "lib": ["ES2022"], "types": ["node"], "skipLibCheck": true,
+    "strict": true, "noEmitOnError": true, "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/server.ts","src/lib/**/*.ts","src/contracts.d.ts"], "exclude": ["node_modules"]
+}

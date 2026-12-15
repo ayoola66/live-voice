@@ -1,0 +1,128 @@
+// StreamSay: reads out joins, gifts, follows etc. from your TikTok or YouTube live.
+// Run: bun run start   then open http://localhost:3000
+import fs = require('node:fs');
+import path = require('node:path');
+import express = require('express');
+import { rateLimit } from 'express-rate-limit';
+import type { Push, SetStatus, Emit } from './lib/runtime';
+import type { LiveStatus } from './contracts';
+import { registerLog } from './lib/logging';
+import { registerStorage } from './lib/storage';
+import { registerVoice } from './lib/voice';
+import { registerSessions } from './lib/sessions';
+import { registerSimulation } from './lib/simulate';
+
+// Your settings, keys, log and sounds live next to this file. Tests point this somewhere else so they never touch yours.
+// LIVEVOICE_DATA_DIR is the old name of this setting (the app used to be called LiveVoice); still honoured.
+const DATA_DIR = process.env.STREAMSAY_DATA_DIR || process.env.LIVEVOICE_DATA_DIR || __dirname;
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+// ---- HTTP ----
+const app = express();
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  const host = req.get('host')?.toLowerCase();
+  const origin = req.get('origin');
+  if (!host || !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ||
+      (origin && origin !== 'http://' + host) ||
+      req.get('sec-fetch-site') === 'cross-site' && req.get('sec-fetch-mode') !== 'navigate') {
+    return res.sendStatus(403);
+  }
+  res.set({
+    'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+  });
+  next();
+});
+// All tabs share one loopback address. Limit expensive work separately so that
+// a burst of previews cannot prevent a disconnect or a settings save.
+const localLimit = (limit: number) => rateLimit({
+  windowMs: 60_000, limit, standardHeaders: 'draft-7', legacyHeaders: false,
+  message: { error: 'Too many requests. Wait a minute and retry.' },
+});
+const soundLimit = rateLimit({ windowMs: 60_000, limit: 120, legacyHeaders: false, message: { error: 'Too many sound requests. Wait a minute and retry.' } });
+app.use('/api/tts', localLimit(180));
+app.use('/api/simulate', localLimit(120));
+app.use('/api/connect', localLimit(30));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+
+// ---- browser push (Server-Sent Events) ----
+const clients = new Set<express.Response>();
+let status: LiveStatus = { state: 'idle', platform: null, message: 'Not connected', owner: null };
+const push: Push = (type, data) => {
+  const line = `data: ${JSON.stringify({ type, ...data })}\n\n`;
+  for (const res of clients) {
+    // A suspended tab must not grow an unbounded buffer. EventSource reconnects.
+    if (res.writableLength > 512 * 1024) {
+      clients.delete(res);
+      res.destroy();
+    } else res.write(line);
+  }
+};
+
+const { log, logRun } = registerLog(app, DATA_DIR, push);
+const testMode = process.env.STREAMSAY_TEST_MODE === '1' && DATA_DIR !== __dirname;
+const storage = registerStorage(app, DATA_DIR, testMode, push, log);
+const loadKokoro = registerVoice(app);
+
+const setStatus: SetStatus = (state, platform, message, owner = null) => {
+  status = { state, platform, message, owner };
+  console.log(`[${platform || '-'}] ${state}: ${message}`);
+  push('status', status);
+  log(state === 'error' ? 'error' : state === 'connected' ? 'ok' : 'info', platform || 'app', message);
+};
+// Every platform is reduced to this one event shape.
+const emit: Emit = (platform, kind, user, extra = {}) => {
+  push('event', { platform, kind, user: user || '', ...extra, emittedAt: Date.now() });
+};
+
+app.get('/events', (req, res) => {
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  res.flushHeaders();
+  res.write(`data: ${JSON.stringify({ type: 'status', ...status, logRun })}\n\n`);
+  clients.add(res);
+  req.on('close', () => clients.delete(res));
+});
+// The page checks this number. Raise it (here and in app.js) whenever the page starts needing newer server code.
+const SERVER_VERSION = 9;
+app.get('/api/version', (req, res) => res.json({ version: SERVER_VERSION }));
+
+registerSessions(app, storage, emit, push, log, setStatus);
+registerSimulation(app, storage, emit, log);
+
+// ---- Sound effects: your own audio files, kept in the sounds/ folder ----
+const SOUND_DIR = path.join(DATA_DIR, 'sounds');
+fs.mkdirSync(SOUND_DIR, { recursive: true });
+const SOUND_FILE = /^[^.].*\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i;
+const safeSoundName = (n: unknown) => path.basename(String(n || '')).replace(/[^\w.\- ()]/g, '_');
+app.use('/sounds', express.static(SOUND_DIR));
+app.get('/api/sounds', soundLimit, (req, res) => res.json(fs.readdirSync(SOUND_DIR).filter((f) => SOUND_FILE.test(f)).sort()));
+app.post('/api/sounds', soundLimit, express.raw({ type: () => true, limit: '10mb' }), (req, res) => {
+  const name = safeSoundName(req.query.name);
+  if (!SOUND_FILE.test(name)) return res.status(400).json({ error: 'Use an mp3, wav, ogg, m4a, aac, flac or webm file.' });
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'The file was empty.' });
+  const { name: base, ext } = path.parse(name);
+  let finalName = name, i = 1;
+  while (fs.existsSync(path.join(SOUND_DIR, finalName))) finalName = `${base} (${i++})${ext}`;
+  fs.writeFileSync(path.join(SOUND_DIR, finalName), req.body);
+  res.json({ name: finalName });
+});
+app.delete('/api/sounds/:name', soundLimit, (req, res) => {
+  const file = path.join(SOUND_DIR, safeSoundName(req.params.name));
+  if (SOUND_FILE.test(path.basename(file)) && fs.existsSync(file)) fs.unlinkSync(file);
+  res.json({ ok: true });
+});
+
+const PORT = Number(process.env.PORT || 3000);
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`StreamSay running: open http://localhost:${PORT}`);
+  // Kokoro is the default voice: load it now so the first spoken line is not slow (first run downloads about 90 MB).
+  if ((storage.loadSettings()?.common?.engine ?? 'kokoro') === 'kokoro') {
+    log('info', 'voice', 'Loading the Kokoro voice (the first time it downloads about 90 MB)...');
+    loadKokoro().then(() => log('ok', 'voice', 'Kokoro voice is ready'))
+      .catch((err) => log('warn', 'voice', `Kokoro voice could not load, the browser voice will be used: ${err?.cause?.message || err?.message || err}`));
+  }
+});

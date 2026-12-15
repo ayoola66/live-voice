@@ -48,7 +48,7 @@ const clickControl = (selector: string) => control(selector).click();
 function send(data: object) {
   stream.onmessage!(new MessageEvent('message', { data: JSON.stringify(data) }));
 }
-function run() {
+async function run() {
   if (!stream?.onmessage) {
     if (performance.now() > 10_000) return check('App did not initialise', false);
     return nativeTimeout(run, 50);
@@ -96,6 +96,19 @@ function run() {
   check('Burst of 10,000 events stays within the queue limit', control('#queueInfo').textContent === 'Queue: 120');
   clickControl('#disconnect');
   check('Disconnect discards the entire backlog', idle());
+  const frames = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const history = control('#log');
+  await frames();
+  check('Newest activity visible with bounded rendered rows', history.textContent!.includes('Guest9999') &&
+    history.querySelectorAll('div').length < 400);
+  history.scrollTop = history.scrollHeight;
+  await frames();
+  await frames();
+  check('Scrolling retrieves the oldest retained activity', history.textContent!.includes('Guest5000') &&
+    !history.textContent!.includes('Guest4999'));
+  history.scrollTop = 0;
+  await frames();
+  check('Newest activity returns after scrolling', history.textContent!.includes('Guest9999'));
   send({ type: 'status', state: 'connected', platform: 'tiktok', message: 'Connected' });
   check('Active stream locks the platform selector', document.querySelector<HTMLButtonElement>('[data-p="youtube"]')!.disabled);
   stream.onerror!(new Event('error'));

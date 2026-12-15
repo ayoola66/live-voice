@@ -272,7 +272,8 @@ If you see **Settings changed elsewhere**, reload the older tab before editing a
 
 ## For developers
 
-- `server.js` is the server (connections, settings, voice engine). `public/` is the page. `lib/flow.js` holds the waiting and grouping rules for shares, gifts and comments, and `public/names.mjs` cleans names.
+- Edit the strict TypeScript in `src/`. The local server starts in `src/server.ts`. Platform adapters, voice processing, storage and event grouping live in `src/lib/`. The browser uses `src/public/` for session ownership, playback, settings and history. Both sides share `src/contracts.d.ts`.
+- Install development dependencies with `bun install`. Run `bun run typecheck` and `bun run build` before testing. Commit the generated `server.js` and scripts in `lib/` and `public/` alongside the sources. GitHub checks that they match. The launchers use these files directly.
 - `bun run test` runs the tests in a temporary folder on a spare port. Your settings, keys and log stay separate.
 - Developers can run `bun qa/browser.ts` and open the printed URL in Chrome for automated playback checks. These simulate the audio devices and event stream. The normal Mac and Windows launchers do not need Bun.
 - The Test buttons on the Live tab send realistic events through the same rules, which is the quickest way to try a change.

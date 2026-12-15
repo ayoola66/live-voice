@@ -9,7 +9,9 @@
   "scripts": {
     "test": "node --test test/",
     "start": "node server.js",
-    "pack": "zip -FS -r ../StreamSay-share.zip .npmrc LICENSE README.md SECURITY.md package.json package-lock.json server.js start-mac.command start-windows.bat public lib docs/videos test qa -x '*.DS_Store'"
+    "pack": "zip -FS -r ../StreamSay-share.zip .npmrc LICENSE README.md SECURITY.md package.json package-lock.json src tsconfig.server.json tsconfig.browser.json server.js start-mac.command start-windows.bat public lib docs/videos test qa -x '*.DS_Store'",
+    "build": "tsc -p tsconfig.server.json && tsc -p tsconfig.browser.json",
+    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.browser.json --noEmit"
   },
   "keywords": [],
   "author": "",
@@ -26,5 +28,10 @@
     "onnxruntime-node": "1.22.0",
     "sharp": "0.35.6",
     "adm-zip": "0.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.27",
+    "@types/express": "5.0.6",
+    "typescript": "5.9.3"
   }
 }

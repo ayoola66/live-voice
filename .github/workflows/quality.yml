@@ -24,8 +24,13 @@ jobs:
           bun-version: 1.3.10
       - name: Check tracked files, dependency integrity and advisories
         run: bun .github/quality.ts
-      - name: Check browser rule types
-        run: bunx --package typescript@5.9.3 tsc --noEmit --allowJs --checkJs --target es2022 --module esnext --moduleResolution bundler public/*.mjs
+      - name: Compile strict TypeScript and verify the download matches the sources
+        run: |
+          bun install --lockfile-only --ignore-scripts
+          bun ci --ignore-scripts --omit=optional
+          bun run build
+          git diff --exit-code -- server.js lib public
+          test -z "$(git ls-files --others --exclude-standard -- lib public)"
   tests:
     name: Tests (Node ${{ matrix.node }})
     runs-on: ubuntu-latest

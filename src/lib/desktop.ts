@@ -38,7 +38,9 @@ export async function listenDesktop(app: RequestListener, firstPort: number): Pr
       }
       return port;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+      // Windows can report a reserved or exclusively bound port as access denied.
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'EADDRINUSE' && code !== 'EACCES') throw error;
     }
   }
   throw new Error(`No free port found between ${firstPort} and ${Math.min(firstPort + 99, 65535)}.`);

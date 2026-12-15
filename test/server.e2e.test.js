@@ -156,6 +156,21 @@ test('server reports the version the page needs', async () => {
   assert.equal(appVersion, require('../package-lock.json').packages[''].version);
 });
 
+test('desktop launch skips a port denied by the OS and stops on unexpected errors', async t => {
+  const { listenDesktop } = require('../lib/desktop.js');
+  const attempts = [];
+  t.mock.method(require('node:http').Server.prototype, 'listen', function (port, host) {
+    attempts.push([port, host]);
+    if (port === 3000) this.emit('error', Object.assign(new Error('Port denied'), { code: 'EACCES' }));
+    else if (port === 3010) this.emit('error', Object.assign(new Error('Too many files'), { code: 'EMFILE' }));
+    else this.emit('listening');
+    return this;
+  });
+  assert.equal(await listenDesktop(() => {}, 3000), 3001);
+  assert.deepEqual(attempts, [[3000, '127.0.0.1'], [3001, '127.0.0.1'], [3001, '::1']]);
+  await assert.rejects(listenDesktop(() => {}, 3010), { code: 'EMFILE' });
+});
+
 test('desktop launch skips an occupied port and announces the address it serves', async () => {
   const occupied = net.createServer();
   await new Promise((resolve, reject) => occupied.listen(0, '127.0.0.1', resolve).once('error', reject));

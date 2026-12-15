@@ -113,7 +113,7 @@ StreamSay does one job: it reads your live out loud. It has no on-screen overlay
 
 ## 1. Get the files
 
-Either of these works.
+Use the [official StreamSay repository](https://github.com/ayoola66/streamsay/tree/main). Check that the owner is **ayoola66** and the branch is **main**. A fork can contain different code. See [security checks and known issues](SECURITY.md).
 
 - **Download:** on this GitHub page press the green **Code** button, then **Download ZIP**, then unzip it somewhere you will find again, such as your Documents folder.
 - **Git:** `git clone https://github.com/ayoola66/streamsay.git`
@@ -154,7 +154,7 @@ A black window stays open while StreamSay runs. Close it, or press Ctrl+C in it,
 Open a terminal in the StreamSay folder and run:
 
 ```
-npm install
+npm ci
 npm start
 ```
 
@@ -223,15 +223,16 @@ The four numbers are in the "Shares and gift rushes" card under Messages. Put 0 
 - **Big gifts.** Add a tier such as "at least 100 diamonds" to say something special for a bigger gift. On YouTube the number is the Super Chat amount in your currency.
 - **Which one wins.** A gift with its own row always uses that row, however much it is worth (a Money Gun worth 500 gets your Money Gun message, not the "100 plus" one). A gift without a row uses the highest tier its value reaches. Anything else uses the general Gifts message.
 - **Skip** cuts off the line being said. **Mute** silences everything and clears the queue.
+- **Play** previews use the same queue. Skip, Mute and Disconnect stop previews too. A stalled voice is cancelled after 45 seconds. If Kokoro fails, StreamSay uses browser speech and tries Kokoro again on the next announcement after a minute.
 - **Live activity** switches cut off the matching sound or announcement and clear matching items from the queue. **Disconnect** stops all live playback immediately.
-- **Connecting to a stream already in progress** reads up to the previous 30 seconds. Live activity and the Log show up to five minutes, capped at 5,000 rows each. When announcements arrive faster than they can be read, the speech queue prioritizes gifts and expires routine activity after 30 seconds in the queue.
+- **Connecting to a stream already in progress** reads up to the previous 30 seconds. Live activity and the Log show up to five minutes, capped at 5,000 rows each. When announcements arrive faster than they can be read, the speech queue prioritizes gifts and expires routine activity 30 seconds after receipt. Long share groups get at least five seconds after grouping, capped at 95 seconds from receipt. Groups that began before unmuting or re-enabling their type are skipped.
 
 ## Your keys and your privacy
 
-- Your keys are saved only in `config.json` on your computer. StreamSay never uploads them, and `config.json` is excluded from git, so it is never part of this repository.
+- Your keys are saved only in `config.json` on your computer. The file is plain text and is ignored by Git. Keep it private.
 - Your YouTube key is sent to Google and your Euler Stream key is sent to Euler Stream, because that is what they are for. Nothing is sent to the author of StreamSay.
 - StreamSay does use the internet. It connects to TikTok or YouTube, TikTok connections are signed through Euler Stream, and the Kokoro voice model downloads once from Hugging Face.
-- Do not share your own folder by zipping it, because it holds your keys. Run `npm run pack` instead (Mac and Linux). It makes `../StreamSay-share.zip` without your keys, settings, log or sounds. Sharing through git is already safe for the same reason.
+- Do not share your own folder by zipping it, because it holds your keys. Run `npm run pack` instead (Mac and Linux). It makes `../StreamSay-share.zip` without your keys, settings, log or sounds. Check what you stage before sharing code.
 
 ## Where things are saved
 
@@ -242,13 +243,13 @@ Everything is in the StreamSay folder, next to `server.js`, so it survives a ref
 | `config.json` | usernames, API keys, YouTube check interval |
 | `settings.json` | messages, sounds, blocked words, voice, theme, waiting times. TikTok and YouTube each keep their own. |
 | `sounds/` | your sound files |
-| `streamsay.log` | diagnostic history, including lines that have aged out of the Log tab |
+| `streamsay.log` | recent diagnostic categories, capped at 2 MB. Earlier versions may have saved names and messages. Use **Clear log and file** to remove that history |
 
 To move to another computer, copy `config.json` and `settings.json` across. To start clean, delete them.
 
 ## Updating
 
-Download the new ZIP or run `git pull`, then run `npm install` once in the folder. The double-click files only install the first time, so skipping that step can leave new parts missing. Then start StreamSay again. Keep your own `config.json` and `settings.json` if you replaced the folder.
+Download the new ZIP or run `git pull`, then run `npm ci` once in the folder. The double-click files only install the first time, so skipping that step can leave new parts missing. Then start StreamSay again. Keep your own `config.json` and `settings.json` if you replaced the folder.
 
 ## Problems
 
@@ -263,12 +264,17 @@ Download the new ZIP or run `git pull`, then run `npm install` once in the folde
 | Windows blocks the file | More info, then Run anyway. |
 | "The server is older than this page" | Close StreamSay and start it again. |
 | Port 3000 is already in use | Mac or Linux: `PORT=3001 npm start`. Windows: `set PORT=3001` and then `npm start`. Then open http://localhost:3001 yourself. |
-| Something else | Open the **Log** tab, press **Copy log**, and send it when you ask for help. |
+| Something else | Open the **Log** tab, press **Copy log**, and review the summary before sharing. It includes timings and categories. The on-screen Log can contain names and comments. |
+
+If you see **Settings changed elsewhere**, reload the older tab before editing again. The newer save on disk is protected. If StreamSay cannot read your settings, it disables saving until you fix the file and reload. Blank API key fields keep the existing keys.
+
+**Reconnecting…** means the page lost contact with the local app. Keep the launcher window open. Once contact returns, check the Live status and click Connect if the stream stopped. Only the tab that connected plays live activity.
 
 ## For developers
 
 - `server.js` is the server (connections, settings, voice engine). `public/` is the page. `lib/flow.js` holds the waiting and grouping rules for shares, gifts and comments, and `public/names.mjs` cleans names.
-- `npm test` runs the tests (about 20 seconds). They start a second copy of the server in a temporary folder on a spare port, so your own settings, keys and log are never touched.
+- `bun run test` runs the tests in a temporary folder on a spare port. Your settings, keys and log stay separate.
+- Developers can run `bun qa/browser.ts` and open the printed URL in Chrome for automated playback checks. These simulate the audio devices and event stream. The normal Mac and Windows launchers do not need Bun.
 - The Test buttons on the Live tab send realistic events through the same rules, which is the quickest way to try a change.
 
 ## Notes

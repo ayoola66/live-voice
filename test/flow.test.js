@@ -47,7 +47,7 @@ test('share: one share is spoken once, after 5 seconds of quiet, not before', ()
   t.tick(4999);
   assert.equal(t.out.length, 0);
   t.tick(1);
-  assert.deepEqual(t.out, [{ kind: 'share', user: 'Ada', shares: 1 }]);
+  assert.deepEqual(t.out, [{ receivedAt: 0, kind: 'share', user: 'Ada', shares: 1 }]);
 });
 
 test('share: 5 shares by one person in a row are thanked once, as a plain share', () => {
@@ -55,7 +55,7 @@ test('share: 5 shares by one person in a row are thanked once, as a plain share'
   for (let i = 0; i < 5; i++) { t.flow.share(share('Ada'), nameOf); t.tick(1000); }
   assert.equal(t.out.length, 0);          // still inside the quiet period after the last one
   t.tick(4000);
-  assert.deepEqual(t.out, [{ kind: 'share', user: 'Ada', shares: 5 }]);
+  assert.deepEqual(t.out, [{ receivedAt: 0, kind: 'share', user: 'Ada', shares: 5 }]);
 });
 
 test('share: 9 is a plain share, 10 is a power share (boundary)', () => {
@@ -126,7 +126,7 @@ test('share: a share with no name still works (nameless account)', () => {
   const t = setup();
   t.flow.share({}, () => undefined);
   t.tick(5000);
-  assert.deepEqual(t.out, [{ kind: 'share', user: undefined, shares: 1 }]);
+  assert.deepEqual(t.out, [{ receivedAt: 0, kind: 'share', user: undefined, shares: 1 }]);
 });
 
 // ---------------------------------------------------------------- gifts, single and rush
@@ -136,7 +136,7 @@ test('gift: a single gift is spoken once after the gather wait, with its value',
   t.tick(2999);
   assert.equal(t.out.length, 0);
   t.tick(1);
-  assert.deepEqual(t.out, [{ kind: 'gift', user: 'Ada', giftName: 'Galaxy', count: 2, diamonds: 1000, total: 2000, to: '' }]);
+  assert.deepEqual(t.out, [{ receivedAt: 0, kind: 'gift', user: 'Ada', giftName: 'Galaxy', count: 2, diamonds: 1000, total: 2000, to: '' }]);
 });
 
 test('gift: giftGatherSec 0 speaks at once', () => {
@@ -151,7 +151,7 @@ test('rush: gifts to the host and two guests are one "rush", not three thank-you
   t.tick(300); t.flow.gift(gift('Ada', { to: 'Maria' }), nameOf);
   t.tick(300); t.flow.gift(gift('Ada', { to: 'Chidi' }), nameOf);
   t.tick(3000);
-  assert.deepEqual(t.out, [{ kind: 'rush', user: 'Ada', recipients: 3, count: 3, total: 3, giftName: 'Rose' }]);
+  assert.deepEqual(t.out, [{ receivedAt: 0, kind: 'rush', user: 'Ada', recipients: 3, count: 3, total: 3, giftName: 'Rose' }]);
 });
 
 test('rush: three guests and no gift to the host also counts', () => {
@@ -169,7 +169,7 @@ test('rush: ten boxes, mixed gifts: counts and diamonds are added up, name says 
   to.forEach((x, i) => t.flow.gift(gift('Ada', { to: x, giftName: i % 2 ? 'Rose' : 'Doughnut', diamonds: i % 2 ? 1 : 30 }), nameOf));
   t.tick(3000);
   assert.equal(t.out.length, 1);
-  assert.deepEqual(t.out[0], { kind: 'rush', user: 'Ada', recipients: 10, count: 10, total: 1 + 30 * 5 + 4, giftName: 'gifts' });
+  assert.deepEqual(t.out[0], { receivedAt: 0, kind: 'rush', user: 'Ada', recipients: 10, count: 10, total: 1 + 30 * 5 + 4, giftName: 'gifts' });
 });
 
 test('rush: only two different people is not a rush; each gift is thanked, in order', () => {
@@ -336,7 +336,7 @@ test('streak: tap streaks to several people end up as one rush', () => {
 test('chat: a comment with nothing pending is spoken at once', () => {
   const t = setup();
   t.flow.chat(chat('Ada'), nameOf, 'hello');
-  assert.deepEqual(t.out, [{ kind: 'chat', user: 'Ada', text: 'hello' }]);
+  assert.deepEqual(t.out, [{ receivedAt: 0, kind: 'chat', user: 'Ada', userId: 'id-Ada', text: 'hello' }]);
 });
 
 test('chat: a comment sent while the same person\'s gift is waiting comes out after the gift', () => {
@@ -585,4 +585,56 @@ test('log: a gift with no recipient at all adds no recipient line', () => {
   const t = setup({ host: 'coachaog' });
   t.flow.gift(hostGift(), nameOf);
   assert.equal(t.logs.filter((l) => /Gift recipient:/.test(l.msg)).length, 0);
+});
+
+test('a delayed streak and parked chat retain their independent receipt times', () => {
+  const t = setup();
+  t.tick(100);
+  t.flow.gift(gift('Ada', { type: 1 }), nameOf);
+  t.tick(300);
+  t.flow.chat(chat('Ada'), nameOf, 'hello');
+  t.tick(300);
+  t.flow.gift(gift('Ada', { type: 1, count: 2, end: 1 }), nameOf);
+  t.tick(3000);
+  assert.deepEqual(t.out.map(e => [e.kind, e.receivedAt]), [['gift', 100], ['chat', 400]]);
+});
+
+test('a late streak can be the earliest gift in a rush', () => {
+  const t = setup();
+  t.tick(100);
+  t.flow.gift(gift('Ada', { type: 1 }), nameOf);
+  t.tick(300);
+  for (const to of ['Grace', 'Dele']) t.flow.gift(gift('Ada', { to }), nameOf);
+  t.tick(300);
+  t.flow.gift(gift('Ada', { type: 1, count: 2, end: 1 }), nameOf);
+  t.tick(3000);
+  assert.deepEqual(t.out.map(e => [e.kind, e.receivedAt]), [['rush', 100]]);
+});
+
+test('control changes suppress pre-existing groups without affecting other event types', async () => {
+  const { PlaybackWindow } = await import('../public/timing.mjs');
+  const t = setup();
+  const playback = new PlaybackWindow();
+  t.flow.share(share('Ada'), nameOf);
+  t.tick(100);
+  playback.enable('tiktok', 'share');
+  t.tick(5000);
+  const event = { ...t.out[0], platform: 'tiktok' };
+  assert.equal(playback.accepts(event), false);
+  assert.equal(playback.accepts({ ...event, kind: 'powershare' }), true);
+  playback.resume();
+  assert.equal(playback.accepts({ ...event, kind: 'powershare' }), false);
+  t.tick(1);
+  assert.equal(playback.accepts({ ...event, receivedAt: Date.now() }), true);
+});
+
+test('expiry includes time spent grouping, with bounded grace for long share waits', async () => {
+  const { expiresAt } = await import('../public/timing.mjs');
+  const base = { receivedAt: 100, emittedAt: 20_100 };
+  assert.equal(expiresAt({ ...base, kind: 'chat' }), 30_100);
+  assert.equal(expiresAt({ ...base, kind: 'join' }), 30_100);
+  assert.equal(expiresAt({ ...base, kind: 'gift' }), 300_100);
+  assert.equal(expiresAt({ ...base, kind: 'share' }), 30_100);
+  assert.equal(expiresAt({ ...base, kind: 'powershare', emittedAt: 60_100 }), 65_100);
+  assert.equal(expiresAt({ ...base, kind: 'powershare', emittedAt: 160_100 }), 95_100);
 });

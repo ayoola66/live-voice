@@ -30,9 +30,9 @@ if "%NODE_OK%"=="0" (
   pause
   exit /b 1
 )
-if not exist node_modules (
+if not exist node_modules\express-rate-limit\package.json (
   echo First run: installing what StreamSay needs ^(about a minute^)...
-  call npm install
+  call npm ci
   if errorlevel 1 ( echo The install failed. Check your internet connection and try again. & pause & exit /b 1 )
 )
 if not defined STREAMSAY_NO_BROWSER start "" cmd /c "timeout /t 3 >nul & start http://localhost:3000"

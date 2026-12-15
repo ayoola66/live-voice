@@ -9,7 +9,7 @@
 <link rel="shortcut icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#1A1033">
-<script>document.documentElement.dataset.theme = localStorage.getItem("livevoice-theme") || "light"; document.documentElement.dataset.platform = localStorage.getItem("livevoice-platform") || "tiktok";</script>
+<script src="appearance.js"></script>
 <style>
   /* ---------- Tokens. Light first; Night and System (dark OS) override. ---------- */
   :root {
@@ -402,8 +402,8 @@
         <h2>What worked and what failed</h2>
         <div class="row" style="margin:10px 0">
           <div class="seg" id="logFilter" role="group" aria-label="Log filter"><button data-f="all" class="on">Everything</button><button data-f="problems">Problems only</button></div>
-          <button class="small" id="logCopy">Copy log</button><button class="small" id="logClear">Clear</button>
-          <span class="hint" id="logNote" style="margin:0">Shows up to five minutes. More history is saved in streamsay.log.</span>
+          <button class="small" id="logCopy">Copy log</button><button class="small" id="logClear">Clear log and file</button>
+          <span class="hint" id="logNote" role="status" style="margin:0">Shows up to five minutes. Copies and new entries in streamsay.log contain only times, levels, sources and event categories.</span>
         </div>
         <div id="syslog"></div>
       </div>

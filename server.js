@@ -1,11 +1,13 @@
 // StreamSay: reads out joins, gifts, follows etc. from your TikTok or YouTube live.
 // Run: bun run start   then open http://localhost:3000
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const fs = require('fs');
 const path = require('path');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-live-connector');
 const { EventFlow } = require('./lib/flow');
+const { validSettings } = require('./lib/validation');
 
 // Your settings, keys, log and sounds live next to this file. Tests point this somewhere else so they never touch yours.
 // LIVEVOICE_DATA_DIR is the old name of this setting (the app used to be called LiveVoice); still honoured.
@@ -23,13 +25,29 @@ const DEFAULTS = {
 const SECRET_KEYS = ['youtubeApiKey', 'eulerApiKey'];
 
 function loadConfig() {
-  try { return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')) }; }
-  catch { return { ...DEFAULTS }; }
+  try {
+    const saved = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error();
+    const value = { ...DEFAULTS, ...saved };
+    if (!['tiktok', 'youtube'].includes(value.platform) ||
+        ['tiktokUsername', 'youtubeHandle', ...SECRET_KEYS].some(k => typeof value[k] !== 'string')) throw new Error();
+    value.youtubePollSeconds = Math.min(60, Math.max(3, Number(value.youtubePollSeconds) || 8));
+    return value;
+  } catch (err) {
+    if (err.code === 'ENOENT') return { ...DEFAULTS };
+    throw new Error('Cannot read config.json. Check the original file before restarting StreamSay. No keys were changed.');
+  }
 }
 let config = loadConfig();
-const saveConfig = () => fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
+function saveConfig(next) {
+  const tmp = CONFIG_PATH + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, CONFIG_PATH);
+  config = next;
+}
 const publicConfig = () => {
-  const c = { ...config };
+  const c = Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, config[k]]));
+  if (process.env.STREAMSAY_TEST_MODE === '1' && DATA_DIR !== __dirname) c.testMode = true;
   for (const k of SECRET_KEYS) { c['has_' + k] = !!c[k]; delete c[k]; }
   return c;
 };
@@ -39,7 +57,13 @@ const clients = new Set();
 let status = { state: 'idle', platform: null, message: 'Not connected', owner: null };
 function push(type, data) {
   const line = `data: ${JSON.stringify({ type, ...data })}\n\n`;
-  for (const res of clients) res.write(line);
+  for (const res of clients) {
+    // A suspended tab must not grow an unbounded buffer. EventSource reconnects.
+    if (res.writableLength > 512 * 1024) {
+      clients.delete(res);
+      res.destroy();
+    } else res.write(line);
+  }
 }
 function setStatus(state, platform, message, owner = null) {
   status = { state, platform, message, owner };
@@ -53,7 +77,39 @@ const LOG_PATH = path.join(DATA_DIR, 'streamsay.log');
 const LOG_LEVELS = ['ok', 'info', 'skip', 'warn', 'error'];
 const LOG_WINDOW_MS = 5 * 60_000;
 const LOG_ENTRY_LIMIT = 5_000;
-try { if (fs.statSync(LOG_PATH).size > 2_000_000) fs.truncateSync(LOG_PATH); } catch {}
+const LOG_BYTES = 2_000_000;
+const logRun = require('node:crypto').randomUUID();
+const sources = new Set(['app', 'tiktok', 'youtube', 'voice', 'rules', 'sound']);
+// Only fixed categories leave the five-minute view. Messages may include
+// arbitrary audience text, handles, file names and provider error payloads.
+const categories = [
+  'Speaking', 'Playing sound', 'Not spoken', 'Gift streak started', 'Gift recipient',
+  'Gift rush', 'Gift', 'Share', 'Power share', 'Comment', 'Connected', 'Disconnected',
+  'Could not connect', 'TikTok connection error', 'Chat unavailable', 'First chat check',
+  'Subscriber count', 'Kokoro voice', 'Browser voice', 'Speech timed out',
+  'Could not save settings', 'Could not read settings', 'Could not save accounts',
+  'Muted', 'Unmuted', 'Rate limited', 'Skipped', 'Sound',
+];
+let pendingLog = [];
+let writing = null;
+let clearing = null;
+async function appendBatch(batch) {
+  const size = await fs.promises.stat(LOG_PATH).then((s) => s.size, (err) => {
+    if (err.code === 'ENOENT') return 0;
+    throw err;
+  });
+  const flag = size + Buffer.byteLength(batch) > LOG_BYTES ? 'w' : 'a';
+  await fs.promises.writeFile(LOG_PATH, batch, { flag, mode: 0o600 });
+}
+function flushLog() {
+  if (writing || clearing || !pendingLog.length) return;
+  const batch = pendingLog.join('');
+  pendingLog = [];
+  writing = appendBatch(batch)
+    .catch(() => console.warn('Could not write streamsay.log'))
+    .finally(() => { writing = null; });
+}
+setInterval(flushLog, 250).unref();
 const logs = [];
 let logId = 0;
 function pruneLogs(now) {
@@ -62,17 +118,34 @@ function pruneLogs(now) {
   if (drop) logs.splice(0, drop);
 }
 function log(level, src, msg) {
-  const entry = { id: ++logId, t: Date.now(), level: LOG_LEVELS.includes(level) ? level : 'info', src: String(src).slice(0, 20), msg: String(msg).slice(0, 600) };
+  const entry = { id: ++logId, t: Date.now(), level: LOG_LEVELS.includes(level) ? level : 'info', src: sources.has(src) ? src : 'app', msg: String(msg).slice(0, 600) };
+  entry.category = categories.find((label) => entry.msg.startsWith(label)) || 'Event';
   logs.push(entry);
   pruneLogs(entry.t);
-  try { fs.appendFileSync(LOG_PATH, `${new Date(entry.t).toISOString()} [${entry.level}] ${entry.src}: ${entry.msg}\n`); } catch {}
+  if (pendingLog.length < LOG_ENTRY_LIMIT) {
+    pendingLog.push(`${new Date(entry.t).toISOString()} [${entry.level}] ${entry.src}: ${entry.category}\n`);
+  }
   push('log', { entry });
 }
 
 // ---- Settings (what to say, sounds, voice, per platform): saved on disk, not only in the browser ----
 const SETTINGS_PATH = path.join(DATA_DIR, 'settings.json');
+const { createHash } = require('node:crypto');
+const revisionOf = (settings) => createHash('sha256').update(JSON.stringify(settings)).digest('hex');
+function readSettings() {
+  let raw;
+  try { raw = fs.readFileSync(SETTINGS_PATH, 'utf8'); }
+  catch (err) {
+    if (err.code === 'ENOENT') return null; // only a missing file is first run
+    throw err;
+  }
+  const settings = JSON.parse(raw);
+  if (!validSettings(settings)) throw new Error('Invalid or unsupported settings.json');
+  return settings;
+}
+// Background tasks can use defaults, but never return these as editable settings.
 function loadSettings() {
-  try { return JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8')); } catch { return null; }
+  try { return readSettings(); } catch { return null; }
 }
 // The waiting times for shares and gifts (Messages > Shares and gift rushes). Read from settings.json, at most once a second.
 let burstCache = { at: 0, value: {} };
@@ -100,7 +173,7 @@ function saveGiftCatalog(list) {
 
 // Every platform is reduced to this one event shape.
 function emit(platform, kind, user, extra = {}) {
-  push('event', { platform, kind, user: user || '', ...extra });
+  push('event', { platform, kind, user: user || '', ...extra, emittedAt: Date.now() });
 }
 
 // The waiting-and-grouping rules (tapped-gift streaks, power shares, gift rushes, gift-before-comment order)
@@ -170,27 +243,30 @@ async function connectTikTok(session) {
       if (currentSession !== session) return;
       const timestamp = tiktokTime(d);
       if (timestamp === null ? !session.ready : timestamp < session.cutoff) return;
-      if (session.ready) handle(d);
-      else startup.push(() => handle(d));
+      const receivedAt = Date.now(); // before startup buffering or delayed grouping
+      if (session.ready) handle(d, receivedAt);
+      else startup.push(() => handle(d, receivedAt));
     });
     const name = (d) => d.user?.nickname || d.user?.uniqueId;
-    onActivity(WebcastEvent.MEMBER, (d) => send('join', name(d)));
-    onActivity(WebcastEvent.FOLLOW, (d) => send('follow', name(d)));
-    onActivity(WebcastEvent.SHARE, (d) => flow.share(d, name));
-    onActivity(WebcastEvent.LIKE, (d) => send('like', name(d), { count: d.count ?? d.likeCount }));
+    onActivity(WebcastEvent.MEMBER, (d, receivedAt) => send('join', name(d), { receivedAt, userId: flow.senderKey(d, name(d)) }));
+    onActivity(WebcastEvent.FOLLOW, (d, receivedAt) => send('follow', name(d), { receivedAt }));
+    onActivity(WebcastEvent.SHARE, (d, at) => flow.share(d, name, at));
+    onActivity(WebcastEvent.LIKE, (d, receivedAt) => send('like', name(d), { receivedAt, userId: flow.senderKey(d, name(d)), count: d.count ?? d.likeCount }));
     let emptyChatWarned = 0;
-    onActivity(WebcastEvent.CHAT, (d) => {
+    onActivity(WebcastEvent.CHAT, (d, at) => {
       const text = d.content ?? d.comment ?? '';
       if (!text && emptyChatWarned++ < 3) log('warn', 'tiktok', `A chat message arrived with no text. Fields received: ${Object.keys(d).join(', ')}`);
-      flow.chat(d, name, text);
+      flow.chat(d, name, text, at);
     });
-    onActivity(WebcastEvent.GIFT, (d) => flow.gift(d, name));
+    onActivity(WebcastEvent.GIFT, (d, at) => flow.gift(d, name, at));
     conn.on(WebcastEvent.STREAM_END, () => {
       if (session.ready) endSession(session, 'idle', 'The live has ended', false);
     });
     conn.on(ControlEvent.DISCONNECTED, () => endSession(session, 'idle', 'Disconnected'));
     conn.on(ControlEvent.ERROR, (e) => {
-      if (currentSession === session) log('error', 'tiktok', `TikTok connection error: ${e?.info || e?.message || e}`);
+      if (currentSession !== session) return;
+      if (session.ready && !conn.isConnected) return endSession(session, 'error', 'TikTok connection lost. Click Connect to retry.');
+      log('error', 'tiktok', `TikTok connection error: ${e?.info || e?.message || e}`);
     });
 
     const state = await conn.connect();
@@ -202,7 +278,8 @@ async function connectTikTok(session) {
     markConnected(session, `Connected to @${username} (room ${state.roomId})`);
     for (const handle of startup) handle();
     startup.length = 0;
-    saveGiftCatalog(conn.availableGifts);
+    try { saveGiftCatalog(conn.availableGifts); }
+    catch (err) { log('warn', 'tiktok', 'Could not cache the gift list: ' + err.message); }
   } catch (err) {
     const n = err?.name || '';
     const msg = /Offline/i.test(n) ? `@${username} is not live right now. Go live first, then connect.`
@@ -225,12 +302,15 @@ async function connectYouTube(session) {
     signal.throwIfAborted();
     const url = new URL('https://www.googleapis.com/youtube/v3/' + pathname);
     for (const [k, v] of Object.entries({ ...params, key })) url.searchParams.set(k, v);
-    const res = await fetch(url, { signal });
-    const body = await res.json();
+    const res = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
+    const body = await res.json().catch((err) => {
+      if (res.ok) throw err;
+      return {};
+    });
     signal.throwIfAborted();
     if (!res.ok) {
       const reason = body?.error?.errors?.[0]?.reason || '';
-      throw Object.assign(new Error(body?.error?.message || res.statusText), { reason });
+      throw Object.assign(new Error(body?.error?.message || res.statusText), { reason, status: res.status });
     }
     return body;
   }
@@ -249,6 +329,8 @@ async function connectYouTube(session) {
     markConnected(session, `Connected to ${handle} live chat${title ? ` ("${title}")` : ''}`);
 
     let pageToken = '';
+    const recentIds = new Set();
+    let failures = 0;
     let polls = 0, seen = 0, history = 0;
     let lastLogged = 0;
     // YouTube does not report subscribers in chat, so watch the channel's subscriber count (1 quota unit per check).
@@ -266,15 +348,33 @@ async function connectYouTube(session) {
     while (!signal.aborted) {
       const params = { part: 'snippet,authorDetails', liveChatId, maxResults: 200 };
       if (pageToken) params.pageToken = pageToken;
-      const page = await yt('liveChat/messages', params);
+      let page;
+      try {
+        page = await yt('liveChat/messages', params);
+        failures = 0;
+      } catch (err) {
+        signal.throwIfAborted();
+        const transient = err.name === 'TimeoutError' || err instanceof TypeError || err.status >= 500;
+        if (!transient || ++failures > 3) throw err;
+        const delay = 2000 * 2 ** (failures - 1);
+        log('warn', 'youtube', `Chat unavailable. Retrying in ${delay / 1000}s.`);
+        await sleep(delay, undefined, { signal });
+        continue;
+      }
       pageToken = page.nextPageToken;
       for (const item of page.items || []) {
         if (!(Date.parse(item.snippet?.publishedAt) >= session.cutoff)) {
           history++;
           continue;
         }
+        if (item.id) {
+          if (recentIds.has(item.id)) continue;
+          recentIds.add(item.id);
+          if (recentIds.size > 5000) recentIds.delete(recentIds.values().next().value);
+        }
         seen++;
-        handleYouTubeMessage(item, send);
+        const receivedAt = Math.min(Date.now(), Date.parse(item.snippet.publishedAt));
+        handleYouTubeMessage(item, (kind, user, extra) => send(kind, user, { ...extra, receivedAt }));
       }
       if (polls === 0) log('info', 'youtube', `First chat check done: ${history} older chat messages skipped, now listening for new ones.`);
       polls++;
@@ -282,11 +382,11 @@ async function connectYouTube(session) {
       const wait = Math.max(page.pollingIntervalMillis || 0, config.youtubePollSeconds * 1000);
       // Heartbeat: proves the connection is alive even when the chat is quiet.
       push('pulse', { platform: 'youtube', polls, seen, history, waitMs: wait, at: Date.now() });
-      if (subs !== null && Date.now() - lastSubCheck >= 30000) {
+      if (!subsWarned && Date.now() - lastSubCheck >= 30000) {
         lastSubCheck = Date.now();
         try {
           const now = await readSubs();
-          if (now !== null && now > subs) { log('ok', 'youtube', `Subscriber count went from ${subs} to ${now}`); send('subscribe', '', { count: now - subs }); }
+          if (subs !== null && now !== null && now > subs) { log('ok', 'youtube', `Subscriber count went from ${subs} to ${now}`); send('subscribe', '', { count: now - subs }); }
           if (now !== null) subs = now;
         } catch (err) {
           signal.throwIfAborted();
@@ -307,7 +407,7 @@ function handleYouTubeMessage(m, send) {
   const s = m.snippet || {};
   const user = m.authorDetails?.displayName;
   switch (s.type) {
-    case 'textMessageEvent': return send('chat', user, { text: s.displayMessage });
+    case 'textMessageEvent': return send('chat', user, { userId: m.authorDetails?.channelId, text: s.displayMessage });
     case 'superChatEvent':
       return send('gift', user, { giftName: `a ${s.superChatDetails?.amountDisplayString} Super Chat`, count: 1, total: Number(s.superChatDetails?.amountMicros) / 1e6 || 0, text: s.superChatDetails?.userComment });
     case 'superStickerEvent':
@@ -321,34 +421,86 @@ function handleYouTubeMessage(m, send) {
 
 // ---- HTTP ----
 const app = express();
-app.use(express.json());
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  const host = req.get('host')?.toLowerCase();
+  const origin = req.get('origin');
+  if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ||
+      (origin && origin !== 'http://' + host) ||
+      req.get('sec-fetch-site') === 'cross-site' && req.get('sec-fetch-mode') !== 'navigate') {
+    return res.sendStatus(403);
+  }
+  res.set({
+    'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+  });
+  next();
+});
+// All tabs share one loopback address. Limit expensive work separately so that
+// a burst of previews cannot prevent a disconnect or a settings save.
+const localLimit = (limit) => rateLimit({
+  windowMs: 60_000, limit, standardHeaders: 'draft-7', legacyHeaders: false,
+  message: { error: 'Too many requests. Wait a minute and retry.' },
+});
+app.use('/api/sounds', localLimit(120));
+app.use('/api/tts', localLimit(180));
+app.use('/api/simulate', localLimit(120));
+app.use('/api/connect', localLimit(30));
+app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/events', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   res.flushHeaders();
-  res.write(`data: ${JSON.stringify({ type: 'status', ...status })}\n\n`);
+  res.write(`data: ${JSON.stringify({ type: 'status', ...status, logRun })}\n\n`);
   clients.add(res);
   req.on('close', () => clients.delete(res));
 });
 app.get('/api/config', (req, res) => res.json(publicConfig()));
 app.post('/api/config', (req, res) => {
-  for (const k of Object.keys(DEFAULTS)) {
-    if (!(k in req.body)) continue;
-    if (SECRET_KEYS.includes(k) && req.body[k] === '') continue; // blank = keep saved key
-    config[k] = req.body[k];
+  const next = { ...config };
+  if (req.body?.platform !== undefined && !['tiktok', 'youtube'].includes(req.body.platform)) {
+    return res.status(400).json({ error: 'Unknown platform.' });
   }
-  config.youtubePollSeconds = Math.min(60, Math.max(3, Number(config.youtubePollSeconds) || 8));
-  saveConfig();
+  for (const k of Object.keys(DEFAULTS)) {
+    if (!Object.hasOwn(req.body || {}, k)) continue;
+    const value = req.body[k];
+    if (typeof value !== 'string' && !(k === 'youtubePollSeconds' && Number.isFinite(value))) {
+      return res.status(400).json({ error: 'Invalid account value.' });
+    }
+    if (SECRET_KEYS.includes(k) && !value.trim()) continue;
+    next[k] = value;
+  }
+  next.youtubePollSeconds = Math.min(60, Math.max(3, Number(next.youtubePollSeconds) || 8));
+  saveConfig(next);
   res.json(publicConfig());
 });
 // The page checks this number. Raise it (here and in app.js) whenever the page starts needing newer server code.
-const SERVER_VERSION = 8;
+const SERVER_VERSION = 9;
 app.get('/api/version', (req, res) => res.json({ version: SERVER_VERSION }));
-app.get('/api/settings', (req, res) => res.json(loadSettings()));
+app.get('/api/settings', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const current = readSettings();
+    res.set('X-Settings-Revision', revisionOf(current)).json(current);
+  } catch (err) {
+    log('error', 'app', `Could not read settings.json: ${err.message}`);
+    res.status(500).json({ error: 'Cannot read settings.json. Check the file and reload.' });
+  }
+});
 app.put('/api/settings', (req, res) => {
-  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Settings must be an object.' });
-  try { saveSettings(req.body); burstCache.at = 0; res.json({ ok: true, at: Date.now() }); }
+  if (!validSettings(req.body)) return res.status(400).json({ error: 'Invalid or unsupported settings.' });
+  const expected = req.get('X-Settings-Revision');
+  if (!expected) return res.status(428).json({ error: 'Reload StreamSay before saving.' });
+  try {
+    // No await between compare and rename. A second tab cannot interleave a write.
+    if (expected !== revisionOf(readSettings())) return res.status(409).json({ error: 'Settings changed elsewhere. Reload before editing.' });
+    saveSettings(req.body);
+    burstCache.at = 0;
+    res.set('X-Settings-Revision', revisionOf(req.body)).json({ ok: true, at: Date.now() });
+  }
   catch (err) { log('error', 'app', `Could not save settings.json: ${err.message}`); res.status(500).json({ error: err.message }); }
 });
 app.get('/api/log', (req, res) => {
@@ -356,14 +508,22 @@ app.get('/api/log', (req, res) => {
   res.json(logs);
 });
 app.post('/api/log', (req, res) => { log(req.body?.level, req.body?.src || 'app', req.body?.msg || ''); res.json({ ok: true }); });
-app.delete('/api/log', (req, res) => { logs.length = 0; push('logcleared', {}); res.json({ ok: true }); });
+app.delete('/api/log', async (req, res) => {
+  if (clearing) return res.status(409).json({ error: 'Already clearing the log.' });
+  logs.length = pendingLog.length = 0;
+  push('logcleared', { through: logId });
+  // Wait for any in-flight append, then allow only post-clear entries to flush.
+  clearing = Promise.resolve(writing).then(() => fs.promises.rm(LOG_PATH, { force: true }));
+  try { await clearing; res.json({ ok: true }); }
+  catch { res.status(500).json({ error: 'Could not clear streamsay.log.' }); }
+  finally { clearing = null; }
+});
 app.post('/api/connect', (req, res) => {
   const receivedAt = Date.now();
   const requestedAt = req.body.startedAt;
   const startedAt = Number.isFinite(requestedAt) && requestedAt > 0 ? Math.min(receivedAt, requestedAt) : receivedAt;
   const platform = req.body.platform === 'youtube' ? 'youtube' : 'tiktok';
-  config.platform = platform;
-  saveConfig();
+  if (config.platform !== platform) saveConfig({ ...config, platform });
   stopSession();
   const session = currentSession = { platform, owner: ownerToken(req.body.owner), cutoff: startedAt - HISTORY_WINDOW_MS, ready: false, abort: new AbortController() };
   res.json({ ok: true });
@@ -438,7 +598,8 @@ app.post('/api/simulate', (req, res) => {
   const kind = req.body.kind;
   const platform = req.body.platform === 'youtube' ? 'youtube' : 'tiktok';
   const owner = ownerToken(req.body.owner);
-  const send = (kind, user, extra) => emit(platform, kind, user, { ...extra, simulated: true, owner });
+  const receivedAt = Date.now();
+  const send = (kind, user, extra) => emit(platform, kind, user, { ...extra, receivedAt, simulated: true, owner });
   const flow = new EventFlow({ emit: send, log, opts: () => ({ ...burstSettings(), host: config.tiktokUsername }) });
   // These go through the same waiting rules as a real live (lib/flow.js), so you hear the real delays.
   const simName = String(req.body.user || '').slice(0, 60) || 'Ada'; // body.user lets a test send a fancy-font name

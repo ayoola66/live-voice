@@ -1,0 +1,105 @@
+// Runs inside the isolated app frame before app.js. Keep timing and audio deterministic.
+const report = parent.document.querySelector('pre')!;
+report.textContent = 'Browser playback tests';
+function check(label: string, ok: boolean) {
+  report.textContent += '\n' + (ok ? 'PASS ' : 'FAIL ') + label;
+}
+window.onerror = message => check(String(message), false);
+window.onunhandledrejection = event => check(String(event.reason), false);
+let stream: EventSource;
+window.EventSource = class extends EventTarget {
+  static CLOSED = 2;
+  readyState = 0;
+  constructor() { super(); stream = this as unknown as EventSource; }
+} as unknown as typeof EventSource;
+const timers = new Map<number, () => void>();
+const nativeTimeout = window.setTimeout.bind(window);
+window.setTimeout = ((fn: () => void, ms: number) => {
+  const id = nativeTimeout(fn, ms);
+  if (ms === 4000 || ms === 45000) timers.set(id, fn);
+  return id;
+}) as typeof setTimeout;
+const clear = window.clearTimeout.bind(window);
+window.clearTimeout = id => { timers.delete(Number(id)); clear(id); };
+function advance() {
+  for (const [id, fn] of [...timers]) {
+    if (timers.has(id)) { clearTimeout(id); fn(); }
+  }
+}
+let notes = 0, stops = 0, voices = 0, cancels = 0;
+window.AudioContext = class {
+  currentTime = 0;
+  createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+  createOscillator() {
+    return { frequency: { setValueAtTime() {} }, connect: (gain: unknown) => gain,
+      start() { notes++; }, stop() {}, disconnect() { stops++; } };
+  }
+} as unknown as typeof AudioContext;
+speechSynthesis.speak = () => { voices++; }; // Deliberately never calls onend.
+speechSynthesis.cancel = () => { cancels++; };
+let played = '', paused = false;
+window.Audio = class {
+  constructor(private url: string) {}
+  async play() { played = this.url; }
+  pause() { paused = true; }
+} as unknown as typeof Audio;
+const control = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+const clickControl = (selector: string) => control(selector).click();
+function send(data: object) {
+  stream.onmessage!(new MessageEvent('message', { data: JSON.stringify(data) }));
+}
+function run() {
+  if (!stream?.onmessage) {
+    if (performance.now() > 10_000) return check('App did not initialise', false);
+    return nativeTimeout(run, 50);
+  }
+  clickControl('[data-nav="audio"]');
+  const select = document.querySelector<HTMLSelectElement>('#kindSounds select')!;
+  select.value = 'builtin:chime';
+  select.dispatchEvent(new Event('change'));
+  const preview = () => clickControl('#kindSounds button');
+  const idle = () => control('#nowSpeaking').hidden && control('#queueInfo').textContent === 'Queue: 0';
+  preview();
+  check('Chime enters playback', notes > 0 && !control('#nowSpeaking').hidden && /Chime/.test(control('#nowSpeaking').textContent!));
+  clickControl('#skip');
+  check('Skip cancels every note', idle() && stops === notes);
+  select.add(new Option('Sample file', 'Test clip.wav', false, true));
+  select.dispatchEvent(new Event('change'));
+  preview();
+  check('Uploaded sound reaches audio player', played === '/sounds/Test%20clip.wav' && !idle());
+  clickControl('#mute');
+  check('Mute stops active file preview', paused && idle());
+  select.value = 'builtin:chime';
+  select.dispatchEvent(new Event('change'));
+  const before = notes;
+  preview();
+  check('Muted preview stays silent', idle() && notes === before);
+  clickControl('[data-nav="live"]');
+  send({ type: 'event', simulated: true, platform: 'tiktok', kind: 'join', user: 'Ada' });
+  clickControl('#mute');
+  advance();
+  check('No delayed welcome after unmute', idle() && notes === before && voices === 0);
+  for (const user of ['Sam', 'Jo']) send({ type: 'event', simulated: true, platform: 'tiktok', kind: 'follow', user });
+  check('First voice holds second in queue', voices === 1 && control('#queueInfo').textContent === 'Queue: 1');
+  advance();
+  check('Stalled speech cancelled and queue resumed', voices === 2 && cancels > 0);
+  clickControl('#disconnect');
+  check('Disconnect clears playback', idle() && cancels >= 2);
+  const receivedAt = Date.now() - 1000;
+  clickControl('#mute');
+  clickControl('#mute');
+  send({type: 'event', simulated: true, platform: 'tiktok', kind: 'share', user: 'Before mute', receivedAt});
+  check('Delayed share stays cancelled after unmute', idle());
+  for (let i = 0; i < 10000; i++) {
+    send({type: 'event', simulated: true, platform: 'tiktok', kind: 'follow', user: 'Guest' + i});
+  }
+  check('Burst of 10,000 events stays within the queue limit', control('#queueInfo').textContent === 'Queue: 120');
+  clickControl('#disconnect');
+  check('Disconnect discards the entire backlog', idle());
+  send({ type: 'status', state: 'connected', platform: 'tiktok', message: 'Connected' });
+  check('Active stream locks the platform selector', document.querySelector<HTMLButtonElement>('[data-p="youtube"]')!.disabled);
+  stream.onerror!(new Event('error'));
+  check('Stream loss displays reconnecting', /Reconnecting/.test(control('#pillText').textContent!));
+  report.textContent += report.textContent.includes('FAIL') ? '\nFAILED' : '\nAll checks passed';
+}
+addEventListener('load', run);

@@ -16,7 +16,19 @@ const freePort = () => new Promise((resolve) => { const s = net.createServer().l
 let server, base, dir, events = [], abort;
 
 const post = (url, body) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
-const putSettings = (s) => fetch(base + '/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).then((r) => r.json());
+const readSettings = () => fetch(base + '/api/settings');
+const sendSettings = (s, revision) => fetch(base + '/api/settings', {
+  method: 'PUT',
+  headers: { 'Content-Type': 'application/json', ...(revision && { 'X-Settings-Revision': revision }) },
+  body: JSON.stringify(s),
+});
+async function putSettings(s) {
+  const current = await readSettings();
+  await current.json();
+  const response = await sendSettings(s, current.headers.get('X-Settings-Revision'));
+  assert.equal(response.status, 200);
+  return response.json();
+}
 const settings = (bursts) => ({ common: { engine: 'browser' }, tiktok: { bursts } });
 const seen = (kind) => events.filter((e) => e.type === 'event' && e.kind === kind);
 async function until(fn, ms, what) { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return; await sleep(25); } assert.fail(`timed out waiting for ${what}`); }
@@ -84,13 +96,17 @@ function mockProviders(connectorPath) {
     if (method === 'search') return json({ items: [{ id: { videoId: 'test-video' } }] });
     if (method === 'videos') return json({ items: [{ liveStreamingDetails: { activeLiveChatId: 'test-chat' } }] });
     note('youtube poll');
+    if (scenario().failOnce) {
+      fs.writeFileSync(path.join(dir, 'provider.json'), JSON.stringify({ clickedAt }));
+      return Response.json({}, { status: 503 });
+    }
     if (holdPoll) {
       await wait(350);
       if (signal.aborted) note('youtube poll aborted');
     }
-    const item = (text, time) => ({ snippet: { type: 'textMessageEvent', displayMessage: text, publishedAt: new Date(time).toISOString() } });
+    const item = (text, time) => ({ id: text, authorDetails: { channelId: 'channel-1' }, snippet: { type: 'textMessageEvent', displayMessage: text, publishedAt: new Date(time).toISOString() } });
     return json({
-      items: [item('old', clickedAt - 30001), item('at cutoff', clickedAt - 30000), item('new', clickedAt + 5)],
+      items: [item('old', clickedAt - 30001), item('at cutoff', clickedAt - 30000), item('new', clickedAt + 5), item('new', clickedAt + 5)],
       nextPageToken: 'next',
       pollingIntervalMillis: 60_000,
     });
@@ -119,7 +135,49 @@ test.before(async () => {
 test.after(() => { abort?.abort(); server?.kill(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} });
 
 test('server reports the version the page needs', async () => {
-  assert.equal((await fetch(base + '/api/version').then((r) => r.json())).version, 8);
+  assert.equal((await fetch(base + '/api/version').then((r) => r.json())).version, 9);
+});
+
+test('blank key fields and unrelated changes retain the local Euler key without returning it', async () => {
+  await post('/api/config', { eulerApiKey: 'test-only' });
+  for (const change of [{ eulerApiKey: '' }, { eulerApiKey: '  ' }, { youtubePollSeconds: 8 }]) {
+    const result = await post('/api/config', change);
+    assert.equal(result.has_eulerApiKey, true);
+    assert.equal(Object.hasOwn(result, 'eulerApiKey'), false);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).eulerApiKey, 'test-only');
+  }
+});
+
+test('first run supports exactly one writer per revision, even across tabs', async () => {
+  const file = path.join(dir, 'settings.json');
+  const before = fs.readFileSync(file);
+  try {
+    fs.unlinkSync(file);
+    const first = await readSettings();
+    assert.equal(await first.json(), null);
+    const token = first.headers.get('X-Settings-Revision');
+    assert.ok(token);
+    const written = await sendSettings({ a: 1 }, token);
+    assert.equal(written.status, 200);
+    assert.equal((await sendSettings({ a: 2 }, token)).status, 409);
+    assert.equal((await sendSettings({ a: 3 })).status, 428);
+    assert.deepEqual(await (await readSettings()).json(), { a: 1 });
+    assert.equal((await sendSettings({ a: 4 }, written.headers.get('X-Settings-Revision'))).status, 200);
+  } finally { fs.writeFileSync(file, before); }
+});
+
+test('unreadable settings cannot be mistaken for a first run or overwritten', async () => {
+  const file = path.join(dir, 'settings.json');
+  const before = fs.readFileSync(file);
+  const token = (await readSettings()).headers.get('X-Settings-Revision');
+  try {
+    for (const raw of ['{', 'null', '[]']) {
+      fs.writeFileSync(file, raw);
+      assert.equal((await readSettings()).status, 500);
+      assert.equal((await sendSettings({}, token)).status, 500);
+      assert.equal(fs.readFileSync(file, 'utf8'), raw);
+    }
+  } finally { fs.writeFileSync(file, before); }
 });
 
 test('Share button: one share is thanked once, after the wait, as a plain share', async () => {
@@ -195,8 +253,9 @@ test('other Test buttons still work as before (chat, join, follow, like, gift wi
 // wrong: if you are running StreamSay yourself, your own live changes them while the tests run.)
 test('the test server wrote its log and settings in the temporary folder, not next to server.js', async () => {
   await post('/api/log', { level: 'info', src: 'test', msg: 'where does this go' });
-  assert.ok(fs.existsSync(path.join(dir, 'streamsay.log')), 'log is in the temp folder');
-  assert.match(fs.readFileSync(path.join(dir, 'streamsay.log'), 'utf8'), /where does this go/);
+  const file = path.join(dir, 'streamsay.log');
+  await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('app: Event'), 2000, 'diagnostic batch');
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /where does this go/);
   await putSettings(settings({ shareWaitSec: 5 }));
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).tiktok.bursts.shareWaitSec, 5);
   assert.ok(dir.startsWith(os.tmpdir()) && dir !== ROOT);
@@ -241,6 +300,19 @@ test('a stopped TikTok connect cannot publish buffered or delayed events over it
   await post('/api/disconnect');
 });
 
+test('YouTube retries a transient error and delivers each message ID once', async () => {
+  events.length = 0;
+  const clickedAt = Date.now();
+  await post('/api/config', { youtubeHandle: 'test', youtubeApiKey: 'fake-key' });
+  setScenario({ clickedAt, failOnce: true });
+  await post('/api/connect', { platform: 'youtube', owner: 'retry', startedAt: clickedAt });
+  await until(() => events.some((e) => e.type === 'pulse'), 5000, 'chat recovery');
+  assert.ok(events.some((e) => e.entry?.msg.includes('Retrying')));
+  assert.deepEqual(seen('chat').map((e) => e.text), ['at cutoff', 'new']);
+  assert.equal(seen('chat')[0].userId, 'channel-1');
+  await post('/api/disconnect');
+});
+
 test('YouTube cancels an in-flight lookup and an in-flight chat poll when stopped', async () => {
   events.length = 0;
   const clickedAt = Date.now();
@@ -260,21 +332,57 @@ test('YouTube cancels an in-flight lookup and an in-flight chat poll when stoppe
   assert.equal(events.filter((e) => e.type === 'pulse').length, 0);
 });
 
-test('diagnostic history expires after five minutes while the disk log keeps the entry', async () => {
+test('diagnostic history expires after five minutes while disk keeps only the category', async () => {
   const clock = path.join(dir, 'clock');
   const now = Date.now();
-  const marker = 'diagnostic done five minutes ago';
+  const marker = 'Speaking: private viewer message';
   const getLogs = () => fetch(base + '/api/log').then((res) => res.json());
   try {
     fs.writeFileSync(clock, String(now));
-    await post('/api/log', { level: 'info', src: 'test', msg: marker });
+    await post('/api/log', { level: 'info', src: 'private name', msg: marker });
     fs.writeFileSync(clock, String(now + 300_000));
     assert.ok((await getLogs()).some((entry) => entry.msg === marker));
 
     fs.writeFileSync(clock, String(now + 300_001));
     assert.ok(!(await getLogs()).some((entry) => entry.msg === marker));
-    assert.ok(fs.readFileSync(path.join(dir, 'streamsay.log'), 'utf8').includes(marker));
+    const disk = () => fs.readFileSync(path.join(dir, 'streamsay.log'), 'utf8');
+    await until(() => disk().includes('app: Speaking'), 2000, 'safe disk entry');
+    assert.doesNotMatch(disk(), /private viewer|private name/);
   } finally {
     fs.rmSync(clock, { force: true });
   }
+});
+
+test('disk rotates during the session and clear removes pending and written entries', async () => {
+  const file = path.join(dir, 'streamsay.log');
+  fs.writeFileSync(file, 'x'.repeat(2_000_000));
+  await post('/api/log', { msg: 'Playing sound: tester' });
+  await until(() => fs.statSync(file).size < 2_000_000 && fs.readFileSync(file, 'utf8').includes('Playing sound'), 2000, 'log rotation');
+  await post('/api/log', { msg: 'Muted' });
+  assert.ok((await fetch(base + '/api/log', { method: 'DELETE' })).ok);
+  await post('/api/log', { msg: 'Unmuted' });
+  await until(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('Unmuted'), 2000, 'post-clear log');
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Playing sound|Muted/);
+  assert.deepEqual((await fetch(base + '/api/log').then((r) => r.json())).map((e) => e.category), ['Unmuted']);
+});
+
+test('the local page restricts scripts and accepts only its own origin for browser saves', async () => {
+  const page = await fetch(base);
+  assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  for (const [origin, status] of [[base, 200], ['https://example.org', 403]]) {
+    const result = await fetch(base + '/api/config', { method: 'POST',
+      headers: { origin, 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(result.status, status);
+  }
+});
+
+test('invalid settings and unknown platform cannot overwrite local preferences', async () => {
+  const before = await readSettings();
+  const token = before.headers.get('X-Settings-Revision');
+  for (const invalid of [{ common: { vol: 3 } }, { schemaVersion: 900 }, { tiktok: { tiers: [null] } }]) {
+    assert.equal((await sendSettings(invalid, token)).status, 400);
+  }
+  assert.deepEqual(await (await readSettings()).json(), await before.json());
+  const response = await fetch(base + '/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({platform:'unknown'})});
+  assert.equal(response.status, 400);
 });

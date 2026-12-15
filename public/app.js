@@ -1,10 +1,24 @@
 import { foldFancy, clean, speakableName } from './names.mjs';
 import { isEnabled, setEnabled, syncEnabled } from './enabled.mjs';
 import { pickGiftRule } from './gifts.mjs';
+import { PlaybackWindow, expiresAt } from './timing.mjs';
 
 const $ = (id) => document.getElementById(id);
 const el =(tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
+async function post(url, body) {
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Local request failed (' + r.status + ')');
+    return await r.json();
+  } catch (err) {
+    clog('error', 'app', err.message);
+    if (url === '/api/connect' || url === '/api/disconnect') {
+      $('statusMsg').textContent = err.message;
+      $('pillText').textContent = 'Check connection';
+      document.body.dataset.state = 'error';
+    }
+  }
+}
 
 // Everything that happens is written to the Log card (and to streamsay.log on disk) through the server.
 const clog = (level, src, msg) => { fetch('/api/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ level, src, msg }) }).catch(() => {}); };
@@ -37,6 +51,7 @@ const BURST_DEFAULTS = { shareWaitSec: 5, powerShareAt: 10, giftGatherSec: 3, ru
 function buildSettings(stored) {
   const st = stored || {}, c = st.common || {};
   const settings = {
+    schemaVersion: 1,
     common: {
       sfxVol: c.sfxVol ?? 0.8,
       // blockedWords is a list; older saves kept one comma-separated string called blocked
@@ -70,31 +85,74 @@ function fromOldBrowserStorage() {
     tiktok: { rules, giftRules, seenGifts: JSON.parse(localStorage.getItem('livevoice-gifts') || '[]') },
   };
 }
-const storedSettings = await fetch('/api/settings').then((r) => r.json()).catch(() => null);
-const settings = buildSettings(storedSettings || fromOldBrowserStorage());
+const revisionHeader = 'X-Settings-Revision';
+let revision = '', settingsError = '', accountError = '';
+let settings, firstRun = false;
+try {
+  const response = await fetch('/api/settings', { cache: 'no-store' });
+  const saved = await response.json();
+  if (!response.ok) throw new Error(saved?.error || 'Cannot read settings. Reload StreamSay.');
+  const token = response.headers.get(revisionHeader);
+  if (!token) throw new Error('Restart StreamSay and reload this tab.');
+  firstRun = saved === null;
+  settings = buildSettings(firstRun ? fromOldBrowserStorage() : saved);
+  revision = token;
+} catch (err) {
+  // Never write these temporary defaults, even on Save or pagehide.
+  settings = buildSettings({});
+  settingsError = 'Settings unavailable. Saving disabled. ' + err.message;
+}
 const C = settings.common;
 
-let saveTimer = null, dirty = false;
-function setSaveState(text, bad = false) { $('saveState').textContent = text; $('saveState').className = bad ? 'bad' : ''; }
+let saveTimer, dirty = false, saving = false;
+function setSaveState(text) {
+  const error = [settingsError, accountError].filter(Boolean).join(' ');
+  $('saveState').textContent = error || text;
+  $('saveState').className = error ? 'bad' : '';
+}
 const timeNow = () => new Date().toLocaleTimeString([], { hour12: false });
-function persist() { dirty = true; setSaveState('Saving...'); clearTimeout(saveTimer); saveTimer = setTimeout(saveSettings, 400); }
+function persist() {
+  if (!revision) return;
+  dirty = true;
+  setSaveState('Saving...');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveSettings, 400);
+}
 async function saveSettings() {
-  clearTimeout(saveTimer); dirty = false;
+  clearTimeout(saveTimer);
+  if (!revision) return;
+  if (saving) { dirty = true; return; }
+  saving = true;
+  dirty = false;
   try {
-    const r = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `server said ${r.status}`);
-    setSaveState(`✓ Saved ${timeNow()}`);
+    const body = JSON.stringify(settings);
+    const r = await fetch('/api/settings', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', [revisionHeader]: revision },
+      body, keepalive: new Blob([body]).size <= 65536,
+    });
+    if (!r.ok) {
+      if (r.status === 409 || r.status === 428) revision = '';
+      throw new Error((await r.json().catch(() => ({}))).error || 'server said ' + r.status);
+    }
+    revision = r.headers.get(revisionHeader);
+    if (!revision) throw new Error('Reload before making more edits.');
+    settingsError = '';
+    if (!dirty) setSaveState('✓ Saved ' + timeNow());
   } catch (err) {
     dirty = true;
-    setSaveState(`Not saved: ${err.message}`, true);
-    clog('error', 'app', `Could not save settings: ${err.message}`);
+    settingsError = 'Settings not saved. ' + err.message;
+    setSaveState();
+    clog('error', 'app', settingsError);
+    return;
+  } finally {
+    saving = false;
   }
+  if (dirty) return saveSettings();
 }
-addEventListener('pagehide', () => {
-  if (dirty) fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings), keepalive: true });
-});
-if (!storedSettings) saveSettings(); // create settings.json on first run
-else setSaveState('✓ Settings loaded from settings.json');
+addEventListener('pagehide', () => { if (dirty) saveSettings(); });
+if (revision && firstRun) saveSettings();
+else if (revision) setSaveState('✓ Settings loaded');
+else setSaveState();
 
 // ---------- theme (Day / System / Night) ----------
 function setTheme(t, save = true) {
@@ -118,6 +176,32 @@ function trimHistory(list) {
 // ---------- the Log card ----------
 let maxLogId = 0, logFilter = 'all';
 const logEntries = [];
+let currentLogRun, loadingLog;
+function clearLogView(through) {
+  maxLogId = through;
+  logEntries.length = 0;
+  $('syslog').replaceChildren();
+  $('logBadge').hidden = true;
+}
+async function syncLogs(run) {
+  if (currentLogRun !== run) {
+    clearLogView(0);
+    currentLogRun = run;
+    initialLogId = Infinity;
+  }
+  const buffered = loadingLog = [];
+  try {
+    const history = await fetch('/api/log', { cache: 'no-store' }).then((r) => r.json());
+    if (loadingLog === buffered) history.forEach(addLog);
+  } catch { $('logNote').textContent = 'Could not load previous entries.'; }
+  finally {
+    if (loadingLog === buffered) {
+      initialLogId = maxLogId;
+      loadingLog = null;
+      buffered.forEach(addLog);
+    }
+  }
+}
 const isProblem = (l) => l === 'warn' || l === 'error';
 function trimLogs() {
   trimHistory($('syslog'));
@@ -144,12 +228,19 @@ document.querySelectorAll('#logFilter button').forEach((b) => (b.onclick = () =>
   document.querySelectorAll('#logFilter button').forEach((x) => x.classList.toggle('on', x === b));
   for (const row of $('syslog').children) row.hidden = logFilter === 'problems' && !isProblem(row.dataset.level);
 }));
-$('logClear').onclick = () => fetch('/api/log', { method: 'DELETE' });
+$('logClear').onclick = async () => {
+  if (!confirm('Clear the Log in all tabs and delete streamsay.log from this computer?')) return;
+  try {
+    const result = await fetch('/api/log', { method: 'DELETE' });
+    if (!result.ok) throw new Error();
+    $('logNote').textContent = 'Cleared the Log and streamsay.log.';
+  } catch { $('logNote').textContent = 'Could not confirm deletion. Check streamsay.log.'; }
+};
 $('logCopy').onclick = async () => {
   trimLogs();
-  const text = logEntries.map((e) => `${new Date(e.t).toISOString()} [${e.level}] ${e.src}: ${e.msg}`).join('\n');
+  const text = logEntries.map((e) => `${new Date(e.t).toISOString()} [${e.level}] ${e.src}: ${e.category || 'Event'}`).join('\n');
   try { await navigator.clipboard.writeText(text); $('logNote').textContent = `Copied ${logEntries.length} lines.`; }
-  catch { $('logNote').textContent = 'Could not copy. The same text is in streamsay.log next to server.js.'; }
+  catch { $('logNote').textContent = 'Clipboard unavailable. Check browser permissions and try again.'; }
 };
 // Skips are counted and summarised every 15 seconds, so a busy live does not bury the log.
 const skips = new Map();
@@ -182,17 +273,16 @@ const MAX_QUEUE = 120;
 let queue = [];
 let activePlayback = null;
 let muted = false;
-let useBrowserFallback = false;
+let retryKokoroAt = 0;
 const soundLabel = (id) => (id.startsWith('builtin:') ? (BUILTIN[id]?.label || id) : id);
 // Reading order when several things wait to be spoken: lower number is read first.
 // Nothing is interrupted, the order only decides who goes next. Same rank = first come, first read.
 const RANK = { system: 0, gift: 0, rush: 0, mention: 1, chat: 2, follow: 3, subscribe: 3, share: 4, powershare: 4, like: 5, join: 6 };
-const CONVERSATION_QUEUE_MS = 30_000;
+const playbackWindow = new PlaybackWindow();
 function expireQueue() {
   const now = Date.now();
   queue = queue.filter((item) => {
-    const limit = item.rank <= RANK.gift ? HISTORY_MS : CONVERSATION_QUEUE_MS;
-    if (now - item.at < limit) return true;
+    if (now < item.deadline) return true;
     noteSkip('announcement expired while waiting to be read');
     return false;
   });
@@ -209,7 +299,7 @@ function enqueue(text, rank = RANK.chat, sound = '', event = {}) {
     queue.splice(worst, 1);
   }
   const i = queue.findIndex((q) => q.rank > rank);
-  queue.splice(i < 0 ? queue.length : i, 0, { text, rank, sound, at: Date.now(), ...event });
+  queue.splice(i < 0 ? queue.length : i, 0, { text, rank, sound, deadline: expiresAt(event), ...event });
   pump();
 }
 function pump() {
@@ -226,7 +316,9 @@ function pump() {
   $('nowSpeaking').hidden = false;
   $('nowSpeaking').replaceChildren(text ? el('span', {}, 'Now speaking: ', el('b', { textContent: text })) : el('span', { textContent: `Playing ${soundLabel(sound)}` }));
   clog('ok', 'voice', text ? `Speaking: "${text}"${sound ? ` (sound: ${soundLabel(sound)})` : ''}` : `Playing sound: ${soundLabel(sound)}`);
+  let speechTimer;
   const done = () => {
+    clearTimeout(speechTimer);
     if (activePlayback?.controller !== controller) return;
     activePlayback = null;
     document.body.classList.remove('speaking');
@@ -237,10 +329,22 @@ function pump() {
   const speak = () => {
     if (signal.aborted) return;
     if (!text) return done();
-    if (C.engine === 'kokoro' && !useBrowserFallback) speakKokoro(text, done, signal, gift);
+    // Some voices never fire end/error. Only the current item may release the queue.
+    speechTimer = setTimeout(() => {
+      if (activePlayback?.controller !== controller) return;
+      clog('warn', 'voice', 'Speech timed out after 45 seconds. Moving to the next item.');
+      stopSpeaking();
+    }, 45_000);
+    signal.addEventListener('abort', () => clearTimeout(speechTimer), { once: true });
+    if (C.engine === 'kokoro' && Date.now() >= retryKokoroAt) speakKokoro(text, done, signal, gift);
     else speakBrowser(text, done, signal, gift);
   };
-  playSound(sound, speak, signal);
+  try {
+    playSound(sound, speak, signal);
+  } catch (err) {
+    clog('error', 'sound', err.message);
+    speak();
+  }
 }
 
 // ---------- sound effects ----------
@@ -287,12 +391,20 @@ function playSound(id, done = () => {}, signal) {
   audio.volume = C.sfxVol;
   let finished = false;
   const end = (problem) => { if (finished) return; finished = true; clearTimeout(cap); if (problem) clog('error', 'sound', `Sound "${id}" ${problem}`); done(); };
-  const cap = setTimeout(() => { clog('warn', 'sound', `Sound "${id}" was cut off after 20 seconds`); audio.pause(); }, 20000); // never let one sound hold up the queue
+  const cap = setTimeout(() => { clog('warn', 'sound', `Sound "${id}" was cut off after 20 seconds`); audio.pause(); end(); }, 20000); // never let one sound hold up the queue
   audio.onended = () => end(); audio.onerror = () => end('could not be loaded (file missing or not playable)'); audio.onpause = () => end(); // pause = Skip
   signal?.addEventListener('abort', () => { audio.pause(); end(); }, { once: true });
   audio.play().catch((err) => end(err.name === 'NotAllowedError' ? 'was blocked by the browser. Click anywhere on this page once, then try again.' : `failed to play: ${err.message}`));
 }
 function speakBrowser(text, done, signal, gift) {
+  try {
+    startBrowserVoice(text, done, signal, gift);
+  } catch (err) {
+    clog('error', 'voice', err.message);
+    done();
+  }
+}
+function startBrowserVoice(text, done, signal, gift) {
   if (signal.aborted) return;
   const voices = speechSynthesis.getVoices();
   const u = new SpeechSynthesisUtterance(text);
@@ -325,7 +437,7 @@ async function speakKokoro(text, done, signal, gift) {
   } catch (err) {
     cleanup?.();
     if (activePlayback?.controller.signal !== signal) return;
-    useBrowserFallback = true;
+    retryKokoroAt = Date.now() + 60_000;
     $('engineNote').textContent = `${err.message}. Using the browser voice for now.`;
     clog('error', 'voice', `Kokoro voice failed, used the browser voice instead: ${err.message}`);
     speakBrowser(text, done, signal, gift);
@@ -374,7 +486,9 @@ function handleEvent(e) {
   const rule = S.rules[e.kind];
   const label = KINDS[e.platform]?.[e.kind]?.label || e.kind;
   // Switched off (Show chip on Live, or the switch under Messages): nothing is spoken, no sound plays, nothing is listed.
-  if (!isEnabled(S, e.kind)) return countHidden(e.platform, e.kind);
+  if (!isEnabled(S, e.kind) || !playbackWindow.accepts(e)) return countHidden(e.platform, e.kind);
+  const deadline = expiresAt(e);
+  if (deadline <= Date.now()) return noteSkip('announcement expired before playback');
   const sn = speakableName(e.user); // fancy fonts become plain letters; names the voice cannot say are not spoken
   const nameless = !sn.ok;
   const user = nameless ? 'friend' : sn.name;
@@ -390,20 +504,22 @@ function handleEvent(e) {
   const tpl = (pick?.tpl || '').trim() || rule?.tpl || '';
 
   let why = '';
+  const identity = JSON.stringify([e.platform, !!e.simulated, e.userId || e.user]);
   if (isBlocked(e.user) || isBlocked(e.text)) why = 'name or message has a blocked word';
+  else if (muted) why = 'Mute is on';
   else if (!speak && !sound) why = `"${label}" is turned off`;
   else if (nameless && !giftLike && e.kind !== 'subscribe' && C.skipDefaultNames) why = sn.reason === 'unreadable' ? 'name is in letters the voice cannot say and could not be converted' : sn.reason === 'short' ? 'name is a single letter' : 'person has no real name (like user68465466)';
   else if (e.kind === 'chat' && !clean(e.text, 120)) why = 'message has no readable text (emoji only, or empty)';
-  else if (e.kind === 'chat' && C.skipRepeatedChat && !cooled(`chat:${user}|${sameText(e.text)}`, HISTORY_MS)) why = 'same message repeated by this person within 5 minutes';
-  else if (e.kind === 'join' && !cooled('join:' + user, HISTORY_MS)) why = 'already welcomed in the last 5 minutes';
-  else if (e.kind === 'like' && !cooled('like:' + user, 60 * 1000)) why = 'liked again within a minute';
+  else if (e.kind === 'chat' && C.skipRepeatedChat && !cooled(`chat:${identity}|${sameText(e.text)}`, HISTORY_MS)) why = 'same message repeated by this person within 5 minutes';
+  else if (e.kind === 'join' && !cooled('join:' + identity, HISTORY_MS)) why = 'already welcomed in the last 5 minutes';
+  else if (e.kind === 'like' && !cooled('like:' + identity, 60 * 1000)) why = 'liked again within a minute';
   logEvent(e, !why, why);
   if (why) return noteSkip(why, e.user || '(no name)');
 
   if (e.kind === 'rush' && tier) clog('info', 'rules', `Gift rush is worth ${total} diamonds in all, which reached your "at least ${tier.min}" tier, so that tier's message and sound are used`);
   if (e.kind === 'gift') clog('info', 'rules', gr ? `Gift "${e.giftName}" (worth ${total}) matched your "${gr.name}" row${reached ? `, so that row is used instead of the "at least ${reached.min}" tier` : ''}` : tier ? `Gift "${e.giftName}" is worth ${total}, which reached your "at least ${tier.min}" tier` : `Gift "${e.giftName}" (worth ${total}) has no tier or row of its own, so the general Gifts rule is used`);
   if (e.kind === 'join') {
-    joinBatch.push(user);
+    joinBatch.push({ user, deadline });
     joinTimer ??= setTimeout(flushJoins, 4000);
     return;
   }
@@ -411,7 +527,7 @@ function handleEvent(e) {
   // A comment that @mentions you jumps ahead of other comments
   const rank = e.kind === 'chat' && mentionsMe(e.platform, e.text) ? RANK.mention : (RANK[e.kind] ?? RANK.chat);
   if (rank === RANK.mention) clog('info', 'rules', `Comment from ${user} mentions you, so it is read before other comments`);
-  enqueue(text, rank, sound, { platform: e.platform, kind: e.kind });
+  enqueue(text, rank, sound, { platform: e.platform, kind: e.kind, deadline });
 }
 // Say once in the Log when a fancy-font name is being read as plain letters, so it is clear what happened.
 const fancySeen = new Set();
@@ -423,15 +539,31 @@ function noteFancyName(raw, plain) {
 }
 function flushJoins() {
   joinTimer = null;
-  const names = joinBatch; joinBatch = [];
-  if (!names.length || !isEnabled(settings.tiktok, 'join')) return; // Joins switched off while these were waiting: say nothing
+  const now = Date.now();
+  const pending = joinBatch.filter((entry) => entry.deadline > now);
+  joinBatch = [];
+  if (!pending.length || !isEnabled(settings.tiktok, 'join')) return;
+  const names = pending.map((entry) => entry.user);
+  const deadline = pending.reduce((earliest, entry) => Math.min(earliest, entry.deadline), Infinity);
   const shown = names.slice(0, 3), rest = names.length - shown.length;
   const who = rest > 0 ? `${shown.join(', ')} and ${rest} other${rest > 1 ? 's' : ''}`
     : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0];
   const r = settings.tiktok.rules.join;
-  enqueue(r.on ? fill(r.tpl, { user: who }) : '', RANK.join, r.sound, { platform: 'tiktok', kind: 'join' });
+  enqueue(r.on ? fill(r.tpl, { user: who }) : '', RANK.join, r.sound, { platform: 'tiktok', kind: 'join', deadline });
 }
 
+// Only presentation waits for a frame. Audio and cancellation are immediate.
+const pendingActivity = document.createDocumentFragment();
+let activityFrame;
+function flushActivity() {
+  activityFrame = null;
+  $('log').prepend(pendingActivity);
+  trimHistory($('log'));
+  renderLive();
+}
+function scheduleActivity() {
+  activityFrame ??= requestAnimationFrame(flushActivity);
+}
 // ---------- UI ----------
 function logEvent(e, spoken, why) {
   const row = el('div', { className: spoken ? '' : 'muted', title: why || '' });
@@ -445,8 +577,9 @@ function logEvent(e, spoken, why) {
     : e.kind === 'chat' ? `: ${e.text}` : e.kind === 'like' ? `liked × ${e.count || 1}` : e.kind === 'join' ? 'joined' : e.kind === 'subscribe' ? 'subscribed' : e.platform === 'youtube' ? 'became a member' : 'followed';
   const tag = { powershare: 'power share', rush: 'gift rush' }[e.kind] || e.kind;
   row.append(el('span', { className: 'k k-' + e.kind, textContent: tag }), `${who} ${detail}`);
-  $('log').prepend(row);
-  trimHistory($('log'));
+  pendingActivity.prepend(row);
+  if (pendingActivity.childElementCount > MAX_HISTORY_ROWS) pendingActivity.lastElementChild.remove();
+  scheduleActivity();
 }
 
 // The whole page follows the platform: its rules, test buttons, sounds and account boxes.
@@ -491,7 +624,9 @@ $('skip').onclick = stopSpeaking;
 $('mute').onclick = () => {
   muted = !muted; $('mute').textContent = muted ? 'Unmute' : 'Mute';
   clog('info', 'voice', muted ? 'Muted' : 'Unmuted');
+  previewOwner = crypto.randomUUID(); // discard delayed tests from before this transition
   if (muted) clearPlayback();
+  else playbackWindow.resume();
 };
 $('saveAll').onclick = async () => { await saveAccounts(); await saveSettings(); };
 
@@ -541,6 +676,7 @@ function setKindOn(k, on) {
   renderRules(); renderActivityFilter();
 }
 function applyKindOn(p, kind, on) {
+  if (on && !isEnabled(settings[p], kind)) playbackWindow.enable(p, kind);
   setEnabled(settings[p], kind, on);
   if (on) return;
   if (p === 'tiktok' && kind === 'join') clearJoins();
@@ -548,7 +684,7 @@ function applyKindOn(p, kind, on) {
   queue = queue.filter((item) => !matches(item));
   if (matches(activePlayback?.item)) stopSpeaking();
   else pump();
-  for (const row of [...$('log').children]) {
+  for (const row of [...pendingActivity.children, ...$('log').children]) {
     if (row.dataset.platform === p && row.querySelector('.k-' + kind)) row.remove();
   }
 }
@@ -614,7 +750,7 @@ function loadVoices() {
   if (C.engine === 'kokoro') {
     $('voice').replaceChildren(...kokoroVoices.map((v) => opt(v, voiceLabel(v), v === C.kokoroVoice)));
     giftOptions.push(...kokoroVoices.map((v) => opt(v, voiceLabel(v), v === C.giftKokoroVoice)));
-    if (!useBrowserFallback) $('engineNote').textContent = 'The first line takes a while: the voice model (about 90 MB) downloads once.';
+    if (Date.now() >= retryKokoroAt) $('engineNote').textContent = 'The first line takes a while: the voice model (about 90 MB) downloads once.';
   } else {
     const voices = speechSynthesis.getVoices();
     $('voice').replaceChildren(opt('', 'System default', !C.voice), ...voices.map((v) => opt(v.name, `${v.name} (${v.lang})`, v.name === C.voice)));
@@ -625,7 +761,7 @@ function loadVoices() {
 }
 loadVoices(); speechSynthesis.onvoiceschanged = loadVoices;
 fetch('/api/kokoro/voices').then((r) => r.json()).then((v) => { kokoroVoices = v; loadVoices(); });
-$('engine').onchange = () => { C.engine = $('engine').value; useBrowserFallback = false; persist(); loadVoices(); };
+$('engine').onchange = () => { C.engine = $('engine').value; retryKokoroAt = 0; persist(); loadVoices(); };
 $('voice').onchange = () => { C[C.engine === 'kokoro' ? 'kokoroVoice' : 'voice'] = $('voice').value; persist(); };
 $('giftVoice').onchange = () => { C[C.engine === 'kokoro' ? 'giftKokoroVoice' : 'giftVoice'] = $('giftVoice').value; persist(); };
 for (const [id, key, out] of [['rate', 'rate', 'rateV'], ['vol', 'vol', 'volV']]) {
@@ -658,16 +794,38 @@ function showPollHint() {
   $('pollHint').textContent = `About ${hours} hours of live per day on the free quota. Lower = faster voice, fewer hours.`;
 }
 $('youtubePollSeconds').oninput = showPollHint;
-async function saveAccounts() {
-  try {
-    showConfig(await post('/api/config', Object.fromEntries(FIELDS.map((f) => [f, $(f).value]))));
-    setSaveState(`✓ Saved ${timeNow()}`);
-  } catch (err) {
-    setSaveState(`Not saved: ${err.message}`, true);
-    clog('error', 'app', `Could not save accounts: ${err.message}`);
-  }
+// Save only edited fields. Never replace a newer input with an older response.
+const accountEdits = new Set();
+let accountWrites = Promise.resolve();
+function saveAccounts() {
+  accountWrites = accountWrites.then(async () => {
+    if (!accountEdits.size) return;
+    const edits = Object.fromEntries([...accountEdits].map((f) => [f, $(f).value]));
+    try {
+      const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edits) });
+      if (!r.ok) throw new Error('server said ' + r.status);
+      const config = await r.json();
+      myNames = { tiktok: config.tiktokUsername, youtube: config.youtubeHandle };
+      for (const [field, value] of Object.entries(edits)) {
+        if ($(field).value !== value) continue;
+        accountEdits.delete(field);
+        if (field.endsWith('ApiKey')) {
+          $(field).value = '';
+          showKeyState(field, field === 'youtubeApiKey' ? 'ytKeyState' : 'euKeyState', config['has_' + field]);
+        } else $(field).value = config[field];
+      }
+      showPollHint();
+      accountError = '';
+      setSaveState(dirty || saving ? 'Saving...' : '✓ Accounts saved ' + timeNow());
+    } catch (err) {
+      accountError = 'Accounts not saved. ' + err.message;
+      setSaveState();
+      clog('error', 'app', accountError);
+    }
+  });
+  return accountWrites;
 }
-FIELDS.forEach((f) => $(f).addEventListener('change', saveAccounts));
+FIELDS.forEach((f) => $(f).addEventListener('change', () => { accountEdits.add(f); saveAccounts(); }));
 
 // ---------- sound effects UI ----------
 const COMMON_GIFTS = ['Rose', 'TikTok', 'Finger Heart', 'Heart Me', 'GG', 'Ice Cream Cone', 'Doughnut', 'Hand Hearts', 'Perfume',
@@ -706,7 +864,7 @@ function giftRow(r, i) {
   tpl.oninput = () => { r.tpl = tpl.value; persist(); };
   return el('div', { className: 'grow' }, name,
     soundSelect(r.sound, (v) => { r.sound = v; persist(); }),
-    el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(r.sound, undefined, false) }),
+    el('button', { className: 'small', textContent: 'Play', onclick: () => enqueue('', RANK.system, r.sound) }),
     el('label', { className: 'chk' }, speak, 'Say it aloud'), tpl,
     el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', platform: 'tiktok', giftName: r.name || 'Rose', owner: previewOwner }) }),
     el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings.tiktok.giftRules.splice(i, 1); persist(); renderSounds(); } }));
@@ -714,7 +872,7 @@ function giftRow(r, i) {
 function renderSounds() {
   $('soundLib').replaceChildren(...library.map((f) => el('div', { className: 'item' },
     el('span', { className: 'name', textContent: f }),
-    el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(f, undefined, false) }),
+    el('button', { className: 'small', textContent: 'Play', onclick: () => enqueue('', RANK.system, f) }),
     el('button', { className: 'small', textContent: 'Delete', onclick: async () => {
       if (!confirm(`Delete "${f}"? Anything using it will go silent.`)) return;
       await fetch('/api/sounds/' + encodeURIComponent(f), { method: 'DELETE' });
@@ -724,7 +882,7 @@ function renderSounds() {
   $('kindSounds').replaceChildren(...Object.entries(KINDS[platform]).map(([k, meta]) => el('div', { className: 'krow' },
     el('span', { textContent: meta.label }),
     soundSelect(rules[k].sound, (v) => { rules[k].sound = v; persist(); }),
-    el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(rules[k].sound, undefined, false) }))));
+    el('button', { className: 'small', textContent: 'Play', onclick: () => enqueue('', RANK.system, rules[k].sound) }))));
   $('giftRules').replaceChildren(...settings.tiktok.giftRules.map(giftRow));
   renderTiers();
 }
@@ -742,7 +900,7 @@ function tierRow(t, i) {
   tpl.oninput = () => { t.tpl = tpl.value; persist(); };
   return el('div', { className: 'trow' }, el('div', { className: 'at' }, 'At least', min, unit),
     soundSelect(t.sound, (v) => { t.sound = v; persist(); }),
-    el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(t.sound, undefined, false) }),
+    el('button', { className: 'small', textContent: 'Play', onclick: () => enqueue('', RANK.system, t.sound) }),
     el('label', { className: 'chk' }, speak, 'Say it aloud'), tpl,
     el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', platform, giftName: 'Rose', total: Number(t.min) || 1, owner: previewOwner }) }),
     el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings[platform].tiers.splice(i, 1); persist(); renderTiers(); } }));
@@ -803,6 +961,7 @@ function renderLive() {
   if (!on) return;
   const name = live.platform === 'youtube' ? 'YouTube' : 'TikTok';
   const ev = live.events ? `${live.events} event${live.events > 1 ? 's' : ''} received, last ${ago(live.lastEventAt)}` : 'no events yet';
+  if (!liveAudioEnabled) { $('liveLine').textContent = name + ' · ' + ev; return; }
   let line = `Listening to ${name} · ${ev}`;
   const p = live.pulse;
   if (live.platform === 'youtube') {
@@ -838,39 +997,68 @@ showPanel(['live', 'messages', 'audio', 'accounts', 'log'].includes(localStorage
 
 // ---------- start: show the saved platform, then listen to the server ----------
 const config = await fetch('/api/config').then((r) => r.json());
+if (config.testMode) {
+  document.title = 'TEST · StreamSay';
+  $('saveState').before(el('strong', { textContent: 'TEST · Separate accounts and settings' }));
+}
 setPlatform(config.platform);
 showConfig(config);
-fetch('/api/log').then((r) => r.json()).then((l) => { l.forEach(addLog); initialLogId = maxLogId; });
 
 // If the page is newer than the running server (after an update), say so instead of failing quietly.
-const NEEDS_SERVER_VERSION = 8;
+const NEEDS_SERVER_VERSION = 9;
 fetch('/api/version').then((r) => (r.ok ? r.json() : { version: 0 })).catch(() => ({ version: 0 }))
   .then((v) => { if (v.version < NEEDS_SERVER_VERSION) { $('restartBanner').hidden = false; clog('warn', 'app', 'The server is older than this page. Restart it: Ctrl+C, then npm start.'); } });
 
 const es = new EventSource('/events');
 es.onerror = () => {
-  if (liveAudioEnabled) clearPlayback();
   liveAudioEnabled = false;
+  clearPlayback();
+  live.state = 'error';
+  live.pulse = null;
+  document.body.dataset.state = $('status').className = 'error';
+  const closed = es.readyState === EventSource.CLOSED;
+  $('pillText').textContent = closed ? 'Offline' : 'Reconnecting…';
+  $('statusMsg').textContent = closed
+    ? 'Local connection closed. Restart StreamSay and reload this tab.'
+    : 'Lost contact with StreamSay. Retrying automatically. Check that the local app is running.';
+  $('statusActions').hidden = true;
+  renderLive();
 };
 es.onmessage = (m) => {
   const d = JSON.parse(m.data);
   if (d.type === 'status') {
+    if (d.logRun) syncLogs(d.logRun);
     $('statusMsg').textContent = d.message; $('status').className = d.state; showStatusHelp(d);
     document.body.dataset.state = d.state;
     $('pillText').textContent = d.state === 'connected' ? `Connected to ${PLATFORM_NAME[d.platform] || 'live'}` : d.state === 'connecting' ? 'Connecting...' : d.state === 'error' ? 'Problem, see Live' : 'Not connected';
     const ownsLive = d.state === 'connected' && !!connectionOwner && d.owner === connectionOwner;
+    if (d.state === 'connected' && !ownsLive) {
+      $('pillText').textContent = 'Connected in another tab';
+      $('statusMsg').textContent = d.message + '. This tab is silent. Click Connect to take over playback.';
+    }
     if (liveAudioEnabled && !ownsLive) { clearPlayback(); lastSpoke.clear(); }
     liveAudioEnabled = ownsLive;
     const justConnected = d.state === 'connected' && live.state !== 'connected';
     if (d.state !== 'connected' || justConnected) { live.pulse = null; live.events = 0; live.lastEventAt = 0; }
     live.state = d.state; live.platform = d.platform || '';
+    const busy = ['connecting', 'connected'].includes(d.state);
+    if (busy && d.platform && platform !== d.platform) setPlatform(d.platform);
+    for (const button of document.querySelectorAll('#platform button')) {
+      button.disabled = busy && button.dataset.p !== d.platform;
+      button.title = button.disabled ? 'Disconnect before switching platforms' : '';
+    }
     if (justConnected && ownsLive) enqueue(`Connected to ${d.platform === 'youtube' ? 'YouTube' : 'TikTok'}. Listening now.`, RANK.system);
     renderLive();
   }
   else if (d.type === 'pulse') { live.pulse = d; renderLive(); }
   else if (d.type === 'gifts') { catalog = d.gifts; refreshGiftNames(); }
-  else if (d.type === 'log') addLog(d.entry);
-  else if (d.type === 'logcleared') { $('syslog').replaceChildren(); logEntries.length = 0; }
+  else if (d.type === 'log') {
+    if (loadingLog) {
+      if (loadingLog.length >= MAX_HISTORY_ROWS) loadingLog.shift();
+      loadingLog.push(d.entry);
+    } else addLog(d.entry);
+  }
+  else if (d.type === 'logcleared') clearLogView(d.through ?? maxLogId);
   else if (d.type === 'event') {
     if (d.simulated) {
       if (!d.owner || d.owner === previewOwner) handleEvent(d);
@@ -880,6 +1068,6 @@ es.onmessage = (m) => {
     live.events++;
     live.lastEventAt = Date.now();
     if (liveAudioEnabled && d.owner === connectionOwner) handleEvent(d);
-    renderLive();
+    scheduleActivity();
   }
 };

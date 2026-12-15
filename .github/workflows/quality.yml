@@ -1,0 +1,57 @@
+name: Security and quality
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.10
+      - name: Check tracked files, dependency integrity and advisories
+        run: bun .github/quality.ts
+      - name: Check browser rule types
+        run: bunx --package typescript@5.9.3 tsc --noEmit --allowJs --checkJs --target es2022 --module esnext --moduleResolution bundler public/*.mjs
+  tests:
+    name: Tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.10
+      - name: Check Node syntax
+        run: |
+          node --input-type=module --check < public/app.js
+          for file in server.js public/*.mjs lib/*.js test/*.js test/*.mjs; do node --check "$file"; done
+      - name: Import the committed lock and install without lifecycle scripts
+        run: |
+          bun install --lockfile-only --ignore-scripts
+          bun ci --ignore-scripts --omit=optional
+      - name: Run local server and rule tests
+        run: node --test test/*.test.js test/*.test.mjs

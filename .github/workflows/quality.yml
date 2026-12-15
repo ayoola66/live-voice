@@ -29,10 +29,6 @@ jobs:
           bun-version: 1.3.10
       - name: Check tracked files, dependency integrity and advisories
         run: bun .github/quality.ts
-      - name: Require regression coverage for runtime changes
-        env:
-          REGRESSION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-        run: bun .github/regression.ts
       - name: Lint sources, tests and quality scripts
         run: |
           (cd .github/tools && bun ci --ignore-scripts)
@@ -44,6 +40,12 @@ jobs:
           bun run build
           git diff --exit-code -- server.js lib public
           test -z "$(git ls-files --others --exclude-standard -- lib public)"
+      - name: Test the regression gate
+        run: bun test ./.github/regression.test.ts
+      - name: Require regression coverage for runtime changes
+        env:
+          REGRESSION_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: bun .github/regression.ts
       - name: Run simulated eight-hour stream
         run: bun run endurance
       - name: Verify distribution and test the extracted ZIP

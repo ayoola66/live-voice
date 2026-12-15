@@ -142,9 +142,14 @@ export function bindAudioControls({ settings, playback, persist, getPlatform, pr
     $('sfxVol').oninput = () => { C.sfxVol = Number(input('sfxVol').value); $('sfxV').textContent = String(C.sfxVol); persist(); };
     refreshGiftNames();
     loadLibrary();
-    fetch('/api/gifts').then((r) => r.json()).then((g) => { catalog = g; refreshGiftNames(); });
+    fetch('/api/gifts').then(r => r.ok ? r.json() : []).then(gifts => {
+        if (!catalog.length)
+            setCatalog(gifts);
+    }).catch(() => clog('warn', 'app', 'Gift catalogue unavailable'));
     function setCatalog(gifts) {
-        catalog = gifts;
+        if (!Array.isArray(gifts))
+            return;
+        catalog = gifts.filter(g => typeof g?.name === 'string' && g.name.trim());
         refreshGiftNames();
     }
     return { renderSounds, rememberGift, setCatalog };

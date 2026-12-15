@@ -1,6 +1,6 @@
 // Validate exactly what gets distributed without overwriting a user's ZIP.
 import { $ } from 'bun';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, renameSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -12,7 +12,8 @@ try {
   const tree = (await $`git write-tree`.text()).trim();
   await $`git archive ${tree} | tar -x -C ${app}`;
   for (const path of ['config.json','settings.json','livevoice.log','streamsay.log','streamsay-private.log',
-    '.streamsay-recovery/local.key','sounds/example.wav','.env','settings.json.id.tmp']) {
+    '.streamsay-recovery/local.key','sounds/example.wav','.env','settings.json.id.tmp',
+    'qa/private-notes.txt','public/.env','src/lib/private.log','docs/videos/local.png','test/data/config.json']) {
     await Bun.write(join(app,path), 'distribution test only');
   }
   await $`bun run pack`.cwd(app).quiet();
@@ -27,6 +28,19 @@ try {
   for (const item of files) assert(!/(^|\/)(\.streamsay-recovery|.*\.log|.*\.tmp|config\.json|settings\.json|\.env.*)(\/|$)/.test(item));
   const unpacked = join(dir, 'unpacked');
   await $`unzip -q ${zip} -d ${unpacked}`;
+  // A linked approved file or directory must abort before changing the good ZIP.
+  const original = await Bun.file(zip).arrayBuffer();
+  for (const path of ['public/logo.svg','src/lib']) {
+    const entry = join(app,path);
+    const moved = entry + '.original';
+    renameSync(entry,moved);
+    symlinkSync(moved,entry);
+    const result = await $`bun run pack`.cwd(app).quiet().nothrow();
+    assert.notEqual(result.exitCode,0, 'Accepted symbolic link at ' + path);
+    assert.deepEqual(await Bun.file(zip).arrayBuffer(),original);
+    unlinkSync(entry);
+    renameSync(moved,entry);
+  }
   await $`test -x start-mac.command`.cwd(unpacked);
   await $`bun install --lockfile-only --ignore-scripts`.cwd(unpacked).quiet();
   await $`bun ci --ignore-scripts --omit=optional`.cwd(unpacked).quiet();

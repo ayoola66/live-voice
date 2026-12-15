@@ -53,8 +53,15 @@ export function createAnnouncements(deps) {
         if (sn.ok && sn.changed)
             noteFancyName(e.user, sn.name);
         const giftLike = e.kind === 'gift' || e.kind === 'rush'; // thanked even when the name cannot be said ("friend")
-        if (e.kind === 'gift' && e.platform === 'tiktok')
-            rememberGift(e.giftName);
+        if (e.kind === 'gift' && e.platform === 'tiktok') {
+            // Catalogue suggestions must never interrupt live activity or audio.
+            try {
+                rememberGift(e.giftName);
+            }
+            catch {
+                clog('warn', 'app', 'Gift catalogue unavailable');
+            }
+        }
         // A gift with its own row (Money Gun, Corgi ...) always uses that row, whatever it is worth. A gift without one
         // reaches the highest big-gift tier its value allows; otherwise the general Gifts rule. (See gifts.mjs.)
         const total = Number(e.total) || 0;

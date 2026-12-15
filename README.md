@@ -232,7 +232,7 @@ The four numbers are in the "Shares and gift rushes" card under Messages. Put 0 
 - Your keys are saved only in `config.json` on your computer. The file is plain text and is ignored by Git. Keep it private.
 - Your YouTube key is sent to Google and your Euler Stream key is sent to Euler Stream, because that is what they are for. Nothing is sent to the author of StreamSay.
 - StreamSay does use the internet. It connects to TikTok or YouTube, TikTok connections are signed through Euler Stream, and the Kokoro voice model downloads once from Hugging Face.
-- Do not share your own folder by zipping it, because it holds your keys. Run `bun run pack` instead (Mac and Linux). It makes `../StreamSay-share.zip` without your keys, settings, log or sounds. Check what you stage before sharing code.
+- Do not share your own folder by zipping it, because it holds your keys. Run `bun run pack` instead (Mac and Linux). It creates `../StreamSay-share.zip` from the exact files listed in `qa/pack.ts`. This excludes your keys, settings, logs, sounds and extra files inside application folders. Check what you stage before sharing code.
 
 ## Where things are saved
 
@@ -282,8 +282,8 @@ If you see **Settings changed elsewhere**, reload the older tab before editing a
 - `bun run test` runs the tests in a temporary folder on a spare port. Your settings, keys and log stay separate.
 - Developers can run `bun qa/browser.ts` and open the printed URL in Chrome for automated playback checks. These simulate the audio devices and event stream. The normal Mac and Windows launchers do not need Bun.
 - In a Git checkout, install the pinned linter with `(cd .github/tools && bun ci --ignore-scripts)`, then use `bun run lint`. Run `bun .github/package.ts` to test a ZIP made from the staged tree.
-- Run `bun run endurance` to exercise eight hours of simulated event flow, sample retained heap and report CPU time. The clock is accelerated. This measures the grouping engine only. The replay cases in `qa/replays.json` use relative identity numbers and synthetic text.
-- Every bug fix needs a regression test. Reproduce the failure first and confirm the test passes with the fix. CI checks that runtime changes include test changes. Reviewers verify the assertions cover the actual bug.
+- Run `bun run endurance` to exercise eight hours of simulated event flow, sample retained heap and report CPU time. The clock is accelerated. This measures the grouping engine only. The replay cases in `qa/replays.json` include reconstructed TikTok sequences from prior diagnostics and clearly labelled synthetic cases. Recorded sequences preserve event order, approximate relative timing and anonymous identity relationships. Messages, gift labels and all YouTube inputs are synthetic. Tests never read local logs.
+- Every bug fix needs a regression test. Reproduce the failure first and confirm the test passes with the fix. CI requires a new or changed assertion, browser check or replay case for runtime changes. Comments and test renames alone do not count. Reviewers verify the assertions cover the actual bug.
 - The Test buttons on the Live tab send realistic events through the same rules, which is the quickest way to try a change.
 
 ## Notes

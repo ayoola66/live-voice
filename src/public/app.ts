@@ -109,7 +109,7 @@ function setPlatform(p: Platform, save = false) {
   document.querySelectorAll<HTMLElement>('[data-for]').forEach((n) => (n.hidden = n.dataset.for !== p));
   document.querySelectorAll<HTMLElement>('[data-name]').forEach((n) => (n.textContent = PLATFORM_NAME[p]));
   renderRules(); renderSims(); renderSounds(); renderActivityFilter();
-  if (save) post('/api/config', { platform: p }).catch(() => {});
+  if (save) void saveAccounts(p);
 }
 document.querySelectorAll<HTMLButtonElement>('#platform button').forEach((b) => (b.onclick = () => setPlatform(b.dataset.p as Platform, true)));
 
@@ -121,8 +121,8 @@ $('connect').onclick = () => {
   live.transition({ state: 'idle', platform: null, owner: null });
   clearPlayback();
   resetCooldowns();
-  post('/api/connect', { platform, owner: live.owner, startedAt })
-    .catch((err) => clog('error', 'app', errorMessage(err)));
+  const owner = live.owner;
+  void saveAccounts(undefined, { platform, owner, startedAt, current: () => live.owner === owner });
 };
 $('disconnect').onclick = () => {
   previewOwner = crypto.randomUUID();
@@ -301,7 +301,7 @@ showPanel(['live', 'messages', 'audio', 'accounts', 'log'].includes(savedPanel) 
 setPlatform(await loadAccounts(platform));
 
 // If the page is newer than the running server (after an update), say so instead of failing quietly.
-const NEEDS_SERVER_VERSION = 9;
+const NEEDS_SERVER_VERSION = 10;
 fetch('/api/version').then((r) => (r.ok ? r.json() : { version: 0 })).catch(() => ({ version: 0 }))
   .then((v) => { if (v.version < NEEDS_SERVER_VERSION) { $('restartBanner').hidden = false; clog('warn', 'app', 'The server is older than this page. Restart it: Ctrl+C, then npm start.'); } });
 

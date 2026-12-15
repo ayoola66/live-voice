@@ -83,7 +83,7 @@ app.get('/events', (req, res) => {
     req.on('close', () => clients.delete(res));
 });
 // The page checks this number. Raise it (here and in app.js) whenever the page starts needing newer server code.
-const SERVER_VERSION = 9;
+const SERVER_VERSION = 10;
 app.get('/api/version', (req, res) => res.json({ version: SERVER_VERSION }));
 (0, sessions_1.registerSessions)(app, storage, emit, push, log, setStatus);
 (0, simulate_1.registerSimulation)(app, storage, emit, log);

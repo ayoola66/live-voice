@@ -15,7 +15,22 @@ const freePort = () => new Promise((resolve) => { const s = net.createServer().l
 
 let server, base, dir, events = [], abort;
 
-const post = (url, body) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then((r) => r.json());
+const accountHeader = 'X-Config-Revision';
+async function accountRevision() {
+  const response = await fetch(base + '/api/config');
+  await response.json();
+  const token = response.headers.get(accountHeader);
+  assert.ok(token);
+  return token;
+}
+const accountRequest = (url, body, token) => fetch(base + url, {
+  method: 'POST', headers: { 'Content-Type':'application/json', ...(token && { [accountHeader]: token }) },
+  body: JSON.stringify(body),
+});
+async function post(url, body) {
+  const token = url === '/api/config' || url === '/api/connect' ? await accountRevision() : undefined;
+  return (await accountRequest(url, body, token)).json();
+}
 const readSettings = () => fetch(base + '/api/settings');
 const sendSettings = (s, revision) => fetch(base + '/api/settings', {
   method: 'PUT',
@@ -135,7 +150,7 @@ test.before(async () => {
 test.after(() => { abort?.abort(); server?.kill(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} });
 
 test('server reports the version the page needs', async () => {
-  assert.equal((await fetch(base + '/api/version').then((r) => r.json())).version, 9);
+  assert.equal((await fetch(base + '/api/version').then((r) => r.json())).version, 10);
 });
 
 test('blank key fields and unrelated changes retain the local Euler key without returning it', async () => {
@@ -377,7 +392,7 @@ test('the local page restricts scripts and accepts only its own origin for brows
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   for (const [origin, status] of [[base, 200], ['https://example.org', 403]]) {
     const result = await fetch(base + '/api/config', { method: 'POST',
-      headers: { origin, 'Content-Type': 'application/json' }, body: '{}' });
+      headers: { origin, [accountHeader]: await accountRevision(), 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal(result.status, status);
   }
 });
@@ -389,7 +404,7 @@ test('invalid settings and unknown platform cannot overwrite local preferences',
     assert.equal((await sendSettings(invalid, token)).status, 400);
   }
   assert.deepEqual(await (await readSettings()).json(), await before.json());
-  const response = await fetch(base + '/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({platform:'unknown'})});
+  const response = await fetch(base + '/api/config', {method:'POST', headers:{[accountHeader]:await accountRevision(),'Content-Type':'application/json'}, body:JSON.stringify({platform:'unknown'})});
   assert.equal(response.status, 400);
 });
 
@@ -403,4 +418,33 @@ test('a platform change refuses conflicting account data without exposing a stac
     assert.match(result.error, /^Cannot save the platform/);
     assert.equal(fs.readFileSync(file,'utf8'), '{');
   } finally { fs.writeFileSync(file,old); }
+});
+
+test('account revisions guard simultaneous edits, credential replacements and platform changes', async () => {
+  const first = await accountRevision();
+  const stale = await accountRevision();
+  assert.equal(first, stale);
+  const winner = await accountRequest('/api/config', { tiktokUsername: 'first', eulerApiKey: 'synthetic-first' }, first);
+  assert.equal(winner.status, 200);
+  assert.doesNotMatch(await winner.text(), /synthetic-first/);
+  const second = winner.headers.get(accountHeader);
+  assert.notEqual(second, first);
+  assert.equal(second, await accountRevision());
+  const updated = await accountRequest('/api/config', { eulerApiKey: 'synthetic-second' }, second);
+  assert.equal(updated.status, 200);
+  assert.notEqual(updated.headers.get(accountHeader), second);
+  const file = path.join(dir, 'config.json');
+  const saved = fs.readFileSync(file, 'utf8');
+  assert.equal(JSON.parse(saved).eulerApiKey, 'synthetic-second');
+  const platform = JSON.parse(saved).platform === 'tiktok' ? 'youtube' : 'tiktok';
+  for (const [route, changes] of [
+    ['/api/config', {tiktokUsername: 'stale'}], ['/api/config', {eulerApiKey: 'stale'}],
+    ['/api/config', {platform}], ['/api/connect', {platform}],
+  ]) {
+    assert.equal((await accountRequest(route, changes)).status, 428);
+    const conflict = await accountRequest(route, changes, second);
+    assert.equal(conflict.status, 409);
+    assert.match((await conflict.json()).error, /changed elsewhere/);
+    assert.equal(fs.readFileSync(file, 'utf8'), saved);
+  }
 });

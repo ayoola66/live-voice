@@ -97,6 +97,12 @@ async function run() {
   clickControl('#mute');
   send({type: 'event', simulated: true, platform: 'tiktok', kind: 'share', user: 'Before mute', receivedAt});
   check('Delayed share stays cancelled after unmute', idle());
+  const initialVoices = voices;
+  send({ type: 'event', simulated: true, platform: 'tiktok', kind: 'gift', giftName: 'FirstGift', count: 1, user: 'Guest' });
+  check('First gift announced despite damaged catalogue', voices === initialVoices + 1 && control('#nowSpeaking').textContent!.includes('FirstGift'));
+  clickControl('#disconnect');
+  send({type: 'gifts', gifts: [null, {name: 2}, {name:'ValidGift'}]});
+  check('Mixed catalogue keeps valid options', !!document.querySelector('#giftNames option[value="ValidGift"]'));
   for (let i = 0; i < 10000; i++) {
     send({type: 'event', simulated: true, platform: 'tiktok', kind: 'follow', user: 'Guest' + i});
   }

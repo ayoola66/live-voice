@@ -108,7 +108,7 @@ function setPlatform(p, save = false) {
     renderSounds();
     renderActivityFilter();
     if (save)
-        post('/api/config', { platform: p }).catch(() => { });
+        void saveAccounts(p);
 }
 document.querySelectorAll('#platform button').forEach((b) => (b.onclick = () => setPlatform(b.dataset.p, true)));
 $('connect').onclick = () => {
@@ -119,8 +119,8 @@ $('connect').onclick = () => {
     live.transition({ state: 'idle', platform: null, owner: null });
     clearPlayback();
     resetCooldowns();
-    post('/api/connect', { platform, owner: live.owner, startedAt })
-        .catch((err) => clog('error', 'app', errorMessage(err)));
+    const owner = live.owner;
+    void saveAccounts(undefined, { platform, owner, startedAt, current: () => live.owner === owner });
 };
 $('disconnect').onclick = () => {
     previewOwner = crypto.randomUUID();
@@ -320,7 +320,7 @@ showPanel(['live', 'messages', 'audio', 'accounts', 'log'].includes(savedPanel) 
 // ---------- start: show the saved platform, then listen to the server ----------
 setPlatform(await loadAccounts(platform));
 // If the page is newer than the running server (after an update), say so instead of failing quietly.
-const NEEDS_SERVER_VERSION = 9;
+const NEEDS_SERVER_VERSION = 10;
 fetch('/api/version').then((r) => (r.ok ? r.json() : { version: 0 })).catch(() => ({ version: 0 }))
     .then((v) => { if (v.version < NEEDS_SERVER_VERSION) {
     $('restartBanner').hidden = false;

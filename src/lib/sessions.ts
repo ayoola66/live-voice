@@ -69,7 +69,7 @@ export function registerSessions(app: Express, storage: Storage, emit: Emit, pus
     }
     stopSession();
     const session: Session = currentSession = { platform, owner: ownerToken(req.body.owner), cutoff: startedAt - HISTORY_WINDOW_MS, ready: false, abort: new AbortController() };
-    res.json({ ok: true });
+    res.set('X-Config-Revision', storage.configRevision).json({ ok: true });
     const send: Send = (kind, user, extra) => {
       if (currentSession === session && session.ready) emit(session.platform, kind, user, { ...extra, owner: session.owner });
     };

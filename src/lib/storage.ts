@@ -1,6 +1,6 @@
 import fs = require('node:fs');
 import path = require('node:path');
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Express } from 'express';
 import type { Push, Log } from './runtime';
 import { classifyError } from './errors';
@@ -57,9 +57,14 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
     }
   }
   let config = loadConfig();
+  // Opaque per-process tokens never expose a digest of the private credentials.
+  const configHeader = 'X-Config-Revision';
+  let configRevision = randomUUID();
   function saveConfig(next: Config) {
     if (JSON.stringify(loadConfig()) !== JSON.stringify(config)) throw new Error('Accounts changed on disk. Restart before editing.');
+    if (JSON.stringify(next) === JSON.stringify(config)) return;
     accounts.write(next);
+    configRevision = randomUUID();
     config = next;
   }
   // Explicitly select public fields. New private settings stay local by default.
@@ -100,18 +105,36 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
   }
   // ---- TikTok gift catalog: only available while a live is running, so it is cached on disk ----
   const GIFT_CACHE_PATH = path.join(DATA_DIR, 'gifts-cache.json');
+  function cleanCatalog(list: unknown) {
+    if (!Array.isArray(list)) return [];
+    return list.flatMap(item => {
+      if (typeof item?.name !== 'string' || !item.name.trim()) return [];
+      const raw = item.diamonds ?? item.diamond_count;
+      const value = typeof raw === 'string' ? Number(raw) : raw;
+      return [{ name: item.name.trim(), diamonds: Number.isFinite(value) && value > 0 ? value : 0 }];
+    });
+  }
   function loadGiftCatalog() {
-    try { return JSON.parse(fs.readFileSync(GIFT_CACHE_PATH, 'utf8')); } catch { return []; }
+    try { return cleanCatalog(JSON.parse(fs.readFileSync(GIFT_CACHE_PATH, 'utf8'))); }
+    catch { return []; }
   }
   function saveGiftCatalog(list: unknown) {
-    if (!Array.isArray(list) || !list.length) return;
-    const gifts = list.filter((g) => g?.name).map((g) => ({ name: String(g.name), diamonds: Number(g.diamond_count) || 0 }));
+    const gifts = cleanCatalog(list);
     if (!gifts.length) return;
     fs.writeFileSync(GIFT_CACHE_PATH, JSON.stringify(gifts));
     push('gifts', { gifts });
   }
 
-  app.get('/api/config', (req, res) => res.json(publicConfig()));
+  app.get('/api/config', (req, res) => {
+    res.set('Cache-Control', 'no-store').set(configHeader, configRevision).json(publicConfig());
+  });
+  // Check before either route can persist a platform or replace a running session.
+  app.post(['/api/connect', '/api/config'], (req, res, next) => {
+    const expected = req.get(configHeader);
+    if (!expected) return res.status(428).json({ error: 'Reload StreamSay before editing accounts.' });
+    if (expected !== configRevision) return res.status(409).json({ error: 'Accounts changed elsewhere. Reload before editing.' });
+    next();
+  });
   app.post('/api/config', (req, res) => {
     const next = { ...config };
     if (req.body?.platform !== undefined && !['tiktok', 'youtube'].includes(req.body.platform)) {
@@ -132,7 +155,7 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
       log('error', 'app', 'Could not save accounts: ' + classifyError(err, 'storage'));
       return res.status(500).json({ error: 'Cannot save accounts. Check config.json before restarting.' });
     }
-    res.json(publicConfig());
+    res.set(configHeader, configRevision).json(publicConfig());
   });
   app.get('/api/settings', (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -161,6 +184,7 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
 
   return {
     get config() { return config; },
+    get configRevision() { return configRevision; },
     saveConfig, loadSettings, saveGiftCatalog, burstSettings,
   };
 }

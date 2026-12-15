@@ -37,32 +37,60 @@ export function bindAccounts(accountStatus: (error: string) => void) {
   // Save only edited fields. Never replace a newer input with an older response.
   const accountEdits = new Set<string>();
   let accountWrites = Promise.resolve();
-  function saveAccounts() {
+  const header = 'X-Config-Revision';
+  let revision = '';
+  async function write(url: string, data: object) {
+    if (!revision) throw new Error('Reload this tab before editing accounts.');
+    const response = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', [header]: revision },
+      body: JSON.stringify(data),
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      if (response.status === 409 || response.status === 428) revision = '';
+      throw new Error(body.error || 'server said ' + response.status);
+    }
+    revision = response.headers.get(header) || '';
+    if (!revision) throw new Error('Restart StreamSay and reload this tab.');
+    return body;
+  }
+  type Connection = { platform: Platform; owner: string; startedAt: number; current(): boolean };
+  function saveAccounts(platform?: Platform, connect?: Connection) {
     accountWrites = accountWrites.then(async () => {
-      if (!accountEdits.size) return;
-      const edits = Object.fromEntries([...accountEdits].map((f) => [f, input(f).value]));
       try {
-        const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edits) });
-        if (!r.ok) throw new Error('server said ' + r.status);
-        const config = await r.json();
-        myNames = { tiktok: config.tiktokUsername, youtube: config.youtubeHandle };
-        for (const [field, value] of Object.entries(edits)) {
-          if (input(field).value !== value) continue;
-          accountEdits.delete(field);
-          if (field.endsWith('ApiKey')) {
-            input(field).value = '';
-            showKeyState(field, field === 'youtubeApiKey' ? 'ytKeyState' : 'euKeyState', config['has_' + field]);
-          } else input(field).value = config[field];
+        if (accountEdits.size || platform) await saveEdits(platform);
+        if (connect?.current()) {
+          const { platform, owner, startedAt } = connect;
+          await write('/api/connect', { platform, owner, startedAt });
         }
-        showPollHint();
-        accountStatus('');
       } catch (err) {
-        const error = 'Accounts not saved. ' + errorMessage(err);
+        const error = (connect ? 'Cannot connect. ' : 'Accounts not saved. ') + errorMessage(err);
         accountStatus(error);
         clog('error', 'app', error);
+        if (connect?.current()) {
+          $('statusMsg').textContent = error;
+          $('pillText').textContent = 'Check connection';
+          document.body.dataset.state = 'error';
+        }
       }
     });
     return accountWrites;
+  }
+
+  async function saveEdits(platform?: Platform) {
+    const edits = Object.fromEntries([...accountEdits].map((f) => [f, input(f).value]));
+    const config = await write('/api/config', platform ? { ...edits, platform } : edits);
+    myNames = { tiktok: config.tiktokUsername, youtube: config.youtubeHandle };
+    for (const [field, value] of Object.entries(edits)) {
+      if (input(field).value !== value) continue;
+      accountEdits.delete(field);
+      if (field.endsWith('ApiKey')) {
+        input(field).value = '';
+        showKeyState(field, field === 'youtubeApiKey' ? 'ytKeyState' : 'euKeyState', config['has_' + field]);
+      } else input(field).value = config[field];
+    }
+    showPollHint();
+    accountStatus('');
   }
   FIELDS.forEach((f) => $(f).addEventListener('change', () => { accountEdits.add(f); saveAccounts(); }));
 
@@ -70,6 +98,8 @@ export function bindAccounts(accountStatus: (error: string) => void) {
     try {
       const response = await fetch('/api/config', { cache: 'no-store' });
       if (!response.ok) throw new Error('Cannot read local accounts.');
+      revision = response.headers.get(header) || '';
+      if (!revision) throw new Error('Restart StreamSay and reload this tab.');
       const config: PublicConfig = await response.json();
       if (config.testMode) {
         document.title = 'TEST · StreamSay';

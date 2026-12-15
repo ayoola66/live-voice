@@ -13,5 +13,41 @@
     "name": "Synthetic disconnect drops pending work before the new viewer message",
     "steps": [["gift",1],["chat"],["share"],["wait",500],["disconnect"],["chat"],["wait",6000]],
     "expected": [["chat",0,0]]
+  },
+  {
+    "name": "Recorded TikTok welcomes around an eleven-share burst and gift",
+    "platform": "tiktok",
+    "steps": [[0,"join",1],[18200,"join",2],[25500,"join",3],[15000,"powershare",4,11],[9300,"join",5],[18000,"join",6],[5000,"join",7],[12000,"join",8],[13100,"join",9],[5400,"join",10],[7800,"join",11],[11400,"join",12],[6300,"gift",5]],
+    "expected": ["join","join","join","powershare","join","join","join","join","join","join","join","join","gift"]
+  },
+  {
+    "name": "Recorded TikTok welcome burst with simultaneous welcomes",
+    "platform": "tiktok",
+    "steps": [[0,"join",1],[0,"join",2],[12300,"join",3],[4000,"join",4],[9900,"join",5],[7600,"join",6],[7900,"join",7],[8300,"join",8],[7400,"join",9],[14600,"join",10],[7800,"join",11],[12600,"join",12],[8800,"join",13],[9900,"join",14],[55800,"join",15]],
+    "expected": ["join","join","join","join","join","join","join","join","join","join","join","join","join","join"]
+  },
+  {
+    "name": "Recorded TikTok overlapping shares and six-gift announcement",
+    "platform": "tiktok",
+    "steps": [[0,"share",1,9],[0,"gift",2,6],[800,"share",3],[5100,"share",4,4],[0,"share",1]],
+    "expected": ["share","gift","share","share","share"]
+  },
+  {
+    "name": "Recorded TikTok gift rush followed by repeat chat participants and a disconnect",
+    "platform": "tiktok",
+    "steps": [[0,"gift",1],[800,"gift",1],[2400,"rush",1,16],[198800,"chat",2],[7000,"chat",3],[13500,"chat",4],[34200,"chat",5],[8100,"chat",3],[10900,"chat",2],[9100,"chat",6],[9500,"chat",7],[31800,"share",1],[29100,"gift",8],[107300,"chat",3],[43000,"disconnect"]],
+    "expected": ["gift","gift","rush","chat","chat","chat","chat","chat","chat","chat","chat","share","gift","chat"]
+  },
+  {
+    "name": "Synthetic mute interrupts a welcome before disconnect and new session",
+    "platform": "tiktok",
+    "steps": [[0,"join",1],[100,"mute"],[30,"gift",1],[100,"unmute"],[300,"join",2],[100,"disconnect"],[100,"join",1]],
+    "expected": ["join"]
+  },
+  {
+    "name": "Synthetic YouTube membership, chat, Super Chat and subscriber change",
+    "platform": "youtube",
+    "steps": [[0,"follow",1],[0,"chat",1],[8200,"gift",2],[22000,"subscribe",3],[200,"chat",1]],
+    "expected": ["follow","chat","gift","subscribe","chat"]
   }
 ]

@@ -523,7 +523,7 @@ test('host: a nickname that is your username once emoji are stripped is you ("Ho
 
 // 0 indicates the implicit host, -1 the same host with a decorated name.
 // Only the original sequence and relative identity relationships are retained.
-for (const { name, steps, expected } of require('../qa/replays.json')) {
+for (const { name, steps, expected } of require('../qa/replays.json').filter(row => !row.platform)) {
   test('replay: ' + name, () => {
     const t = setup({ host: 'hostone' });
     for (const [op, value] of steps) {

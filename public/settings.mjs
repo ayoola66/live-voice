@@ -61,6 +61,10 @@ export function buildSettings(st) {
         tiktok: {
             ...platformSettings('tiktok'),
             bursts,
+            reminder: tiktok.reminder ?? {
+                enabled: false, minutes: 5,
+                message: 'If you’re enjoying the live, please tap the screen and share it with a friend!',
+            },
             giftRules: Array.isArray(tiktok.giftRules) ? tiktok.giftRules : [],
             seenGifts: Array.isArray(tiktok.seenGifts) ? tiktok.seenGifts : [],
         },

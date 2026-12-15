@@ -13,14 +13,16 @@ window.EventSource = class extends EventTarget {
   constructor() { super(); stream = this as unknown as EventSource; }
 } as unknown as typeof EventSource;
 const timers = new Map<number, () => void>();
+const reminders = new Map<number, { ms: number; fn: () => void }>();
 const nativeTimeout = window.setTimeout.bind(window);
 window.setTimeout = ((fn: () => void, ms: number) => {
   const id = nativeTimeout(fn, ms);
   if (ms === 4000 || ms === 45000) timers.set(id, fn);
+  if (ms >= 120000 && ms <= 3600000 && ms % 60000 === 0) reminders.set(id, { ms, fn });
   return id;
 }) as typeof setTimeout;
 const clear = window.clearTimeout.bind(window);
-window.clearTimeout = id => { timers.delete(Number(id)); clear(id); };
+window.clearTimeout = id => { timers.delete(Number(id)); reminders.delete(Number(id)); clear(id); };
 function advance() {
   for (const [id, fn] of [...timers]) {
     if (timers.has(id)) { clearTimeout(id); fn(); }
@@ -151,6 +153,67 @@ async function run() {
   check('Active stream locks the platform selector', document.querySelector<HTMLButtonElement>('[data-p="youtube"]')!.disabled);
   stream.onerror!(new Event('error'));
   check('Stream loss displays reconnecting', /Reconnecting/.test(control('#pillText').textContent!));
+  const pending = () => [...reminders.keys()][0];
+  const fireReminder = () => {
+    const id = pending();
+    const timer = reminders.get(id);
+    clearTimeout(id);
+    timer?.fn();
+  };
+  const setReminder = (selector: string, value: string, type: string) => {
+    const field = control(selector) as HTMLInputElement;
+    field.value = value;
+    field.dispatchEvent(new Event(type));
+  };
+  check('Reminder defaults off and offers 2 through 60 minutes',
+    !(control('#reminderOn') as HTMLInputElement).checked &&
+    [...(control('#reminderMinutes') as HTMLSelectElement).options].every((option, i) => +option.value === i + 2) &&
+    document.querySelectorAll('#reminderMinutes option').length === 59);
+  setReminder('#reminderMinutes', '2', 'change');
+  setReminder('#reminderMessage', 'Please tap the screen!', 'input');
+  clickControl('#reminderOn');
+  check('No reminders offline', !reminders.size);
+  clickControl('#connect');
+  const owner = sessionStorage.getItem('streamsay-live-owner');
+  const connected = { type: 'status', state: 'connected', platform: 'tiktok', message: 'Connected', owner };
+  send(connected);
+  const first = pending();
+  check('Owning live tab arms a two-minute timer', !!owner && reminders.get(first)?.ms === 120000);
+  send({type:'event', platform:'tiktok', owner, kind:'like', user:'Guest'});
+  const afterTap = pending();
+  check('Taps restart the timer with like announcements off', !!afterTap && first !== afterTap && reminders.size === 1);
+  send({type:'shareActivity', owner});
+  const afterShare = pending();
+  check('Raw share resets before grouped thanks', !!afterShare && afterTap !== afterShare);
+  send({type:'shareActivity', owner:'other'});
+  send({type:'event', platform:'tiktok', owner, kind:'chat', user:'Guest', text:'Hello'});
+  check('Chat and other sessions leave timer alone', pending() === afterShare);
+  fireReminder();
+  check('Busy playback does not queue a stale reminder', !reminders.size && control('#queueInfo').textContent === 'Queue: 0');
+  clickControl('#skip');
+  send({type:'shareActivity', owner});
+  fireReminder();
+  check('Custom reminder speaks and repeats after another quiet interval',
+    control('#nowSpeaking').textContent!.includes('Please tap the screen!') && reminders.get(pending())?.ms === 120000);
+  clickControl('#skip');
+  const beforeRepeat = voices;
+  fireReminder();
+  check('Continued inactivity speaks exactly once more', voices === beforeRepeat + 1 && reminders.size === 1);
+  clickControl('#mute');
+  check('Mute clears the reminder and timer', !reminders.size && idle());
+  clickControl('#mute');
+  setReminder('#reminderMinutes', '60', 'change');
+  check('Interval changes take effect live', reminders.get(pending())?.ms === 3600000);
+  setReminder('#reminderMessage', '   ', 'input');
+  check('Blank reminder messages stay silent', !reminders.size);
+  setReminder('#reminderMessage', 'Tap and share!', 'input');
+  check('Restoring the message restarts timing', reminders.size === 1);
+  send({...connected, owner:'other'});
+  check('Losing playback ownership stops reminders', !reminders.size);
+  send(connected);
+  clickControl('#disconnect');
+  check('Disconnect cancels future reminders', !reminders.size);
+  clickControl('#reminderOn');
   const { appVersion } = await fetch('/api/version').then(r => r.json());
   const labels = document.querySelectorAll('.credit .heart + .app-version');
   check('Both credits show the package version after the heart', labels.length === 2 &&

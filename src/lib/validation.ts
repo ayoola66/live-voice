@@ -25,6 +25,10 @@ export function validSettings(s: unknown) {
     for (const list of [p.hidden, p.seenGifts]) if (list !== undefined && !strings(list)) return false;
     for (const rows of [p.giftRules, p.tiers]) if (rows !== undefined && (!Array.isArray(rows) || !rows.every(rule))) return false;
     if (p.bursts !== undefined && (!record(p.bursts) || !Object.values(p.bursts).every(v => Number.isFinite(Number(v))))) return false;
+    const r = p.reminder;
+    if (r !== undefined && (!record(r) || typeof r.enabled !== 'boolean' ||
+      typeof r.minutes !== 'number' || !Number.isInteger(r.minutes) || r.minutes < 2 || r.minutes > 60 ||
+      typeof r.message !== 'string' || r.message.length > 300)) return false;
   }
   return true;
 }

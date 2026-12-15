@@ -151,7 +151,7 @@ test.after(() => { abort?.abort(); server?.kill(); try { fs.rmSync(dir, { recurs
 
 test('server reports the version the page needs', async () => {
   const {version,appVersion} = await fetch(base + '/api/version').then(r => r.json());
-  assert.equal(version, 10);
+  assert.equal(version, 11);
   assert.equal(appVersion, require('../package.json').version);
   assert.equal(appVersion, require('../package-lock.json').packages[''].version);
 });
@@ -441,6 +441,15 @@ test('the local page restricts scripts and accepts only its own origin for brows
       headers: { origin, [accountHeader]: await accountRevision(), 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal(result.status, status);
   }
+});
+
+test('idle reminders accept only whole minutes from 2 to 60 and bounded text', () => {
+  const { validSettings } = require('../lib/validation');
+  const valid = (minutes, message = 'Tap and share!') =>
+    validSettings({ tiktok: { reminder: { enabled: true, minutes, message } } });
+  for (const n of [2, 5, 6, 60]) assert.equal(valid(n), true);
+  for (const n of [1, 2.5, 61, '5', null]) assert.equal(valid(n), false);
+  assert.equal(valid(2, 'x'.repeat(301)), false);
 });
 
 test('invalid settings and unknown platform cannot overwrite local preferences', async () => {

@@ -58,6 +58,7 @@ Everything below is in the free app. There is no paid tier, and nothing is cappe
 | Thanks shares and likes | Yes | No (YouTube does not report them) |
 | New members and gifted memberships | No | Yes |
 | Power share thanks (one thank-you after a burst of shares) | Yes | No |
+| Spoken reminder after a quiet stretch without taps or shares | Yes | No |
 | Gift rush (one "elevating the house" line for gifts across guest boxes) | Yes | No |
 
 | Voice and sound | |
@@ -192,6 +193,10 @@ What YouTube reports: chat messages, Super Chats and Super Stickers, new members
 The free YouTube quota is 10,000 units a day and it resets at midnight Pacific time. StreamSay checks the chat every few seconds (set under Accounts). A longer interval lets you stay live for more hours a day. The page shows the estimate.
 
 ## Messages
+
+**Idle reminder (TikTok).** Turn on **Remind viewers to tap or share**, choose 2 to 60 minutes and type the words you want StreamSay to say. It starts switched off with a five-minute interval. For example, try “Enjoying the live? Tap the screen and share it with a friend!”
+
+Each tap or share restarts the timer, even if you have turned off announcements for likes or shares. Comments and gifts leave the timer running. After a full quiet interval, StreamSay waits for a gap in its playback and reads your message. It repeats after each further quiet interval. Only the tab connected to the live speaks. Muting pauses reminders, unmuting starts a fresh interval and disconnecting stops them.
 
 Under **Messages** you set what is said for each kind of event. You can use `{user}`, `{gift}`, `{count}`, `{text}`, and on TikTok also `{total}` (diamonds), `{recipients}` and `{shares}`. Joins are grouped ("Ada, Sam and 3 others"). On TikTok, **Chat** and **Likes** start switched off (likes because there are so many). Switch Chat on here if you want comments read out. On YouTube, Chat starts on.
 

@@ -54,6 +54,7 @@ interface CommonSettings {
 type SavedSettings = {
   common?: Partial<CommonSettings> & { blocked?: string };
   tiktok?: Partial<PlatformSettings> & {
+    reminder?: { enabled: boolean; minutes: number; message: string };
     bursts?: Partial<typeof BURST_DEFAULTS>;
     giftRules?: GiftRule[];
     seenGifts?: string[];
@@ -97,6 +98,10 @@ export function buildSettings(st: SavedSettings) {
     tiktok: {
       ...platformSettings('tiktok'),
       bursts,
+      reminder: tiktok.reminder ?? {
+        enabled: false, minutes: 5,
+        message: 'If you’re enjoying the live, please tap the screen and share it with a friend!',
+      },
       giftRules: Array.isArray(tiktok.giftRules) ? tiktok.giftRules : [],
       seenGifts: Array.isArray(tiktok.seenGifts) ? tiktok.seenGifts : [],
     },

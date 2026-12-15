@@ -305,6 +305,14 @@
         <label class="setting"><span>Skip nameless people<small>Names like user68465466, emoji only, or letters the voice cannot say (such as Arabic or Chinese). Names in a fancy font, like 𝓔𝓵𝓵𝓪, are turned back into plain letters and read as Ella. Gifts from nameless people are still thanked, as "friend".</small></span><input type="checkbox" id="skipDefault"></label>
         <label class="setting" style="margin-top:0"><span>Skip repeated comments<small>If the same person sends the same comment again within 5 minutes, it is not read the second time. "Hello" and "HELLO!!" count as the same.</small></span><input type="checkbox" id="skipRepeats"></label>
       </div>
+      <div class="card" data-for="tiktok">
+        <h2>Idle reminder</h2>
+        <label class="setting"><span>Remind viewers to tap or share<small>Each tap or share restarts the timer, even when its announcement is off. If activity stays quiet, the message repeats at your chosen interval.</small></span><input type="checkbox" id="reminderOn"></label>
+        <label class="setting"><span>Quiet time in minutes<small>Choose from 2 to 60 minutes.</small></span><select id="reminderMinutes" style="width:90px"></select></label>
+        <label for="reminderMessage">What StreamSay says</label>
+        <input id="reminderMessage" type="text" maxlength="300" placeholder="Type a message to enable reminders" style="margin-top:6px">
+        <div class="hint" id="reminderStatus" role="status"></div>
+      </div>
       <div class="card" data-for="tiktok" id="burstCard">
         <h2>Shares and gift rushes</h2>
         <div class="hint" style="margin:0 0 6px">Some fans send a lot in one go. Instead of thanking every single one, StreamSay waits a moment and thanks once. The messages and sounds are the "Gift rush" and "Power shares" rows above. Put 0 in a box to switch that part off.</div>

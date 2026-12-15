@@ -250,5 +250,6 @@ export function createPlayback({ C, clog, isMuted, noteSkip, overflow }) {
         $('nowSpeaking').hidden = true;
         pump();
     }
-    return { enqueue, pump, stopSpeaking, clear, cancelKind, kokoroReady, retryKokoro };
+    const isIdle = () => !activePlayback && queue.length === 0;
+    return { enqueue, pump, stopSpeaking, clear, cancelKind, kokoroReady, retryKokoro, isIdle };
 }

@@ -1,4 +1,5 @@
 import { LiveSession } from './session.mjs';
+import { bindIdleReminder } from './idle-reminder.mjs';
 import { HistoryView } from './history.mjs';
 import { KINDS, PLATFORM_NAME } from './settings.mjs';
 import { isEnabled, setEnabled } from './enabled.mjs';
@@ -88,6 +89,11 @@ let previewOwner = crypto.randomUUID();
 const connectionOwnerKey = 'streamsay-live-owner';
 const live = new LiveSession(performance.getEntriesByType('navigation')[0]?.type === 'reload'
     ? sessionStorage.getItem(connectionOwnerKey) : null);
+const reminder = bindIdleReminder({
+    rule: settings.tiktok.reminder, persist,
+    listening: () => live.audible && live.platform === 'tiktok',
+    muted: () => muted, idle: playback.isIdle, speak: text => enqueue(text),
+});
 const { mentionsMe, loadAccounts, saveAccounts } = bindAccounts(accountStatus);
 const { renderSounds, rememberGift, setCatalog } = bindAudioControls({
     settings, playback, persist, getPlatform: () => platform, previewOwner: () => previewOwner,
@@ -117,6 +123,7 @@ $('connect').onclick = () => {
     live.owner = crypto.randomUUID();
     sessionStorage.setItem(connectionOwnerKey, live.owner);
     live.transition({ state: 'idle', platform: null, owner: null });
+    reminder.sync();
     clearPlayback();
     resetCooldowns();
     const owner = live.owner;
@@ -127,6 +134,7 @@ $('disconnect').onclick = () => {
     live.owner = null;
     sessionStorage.removeItem(connectionOwnerKey);
     live.transition({ state: 'idle', platform: null, owner: null });
+    reminder.sync();
     clearPlayback();
     post('/api/disconnect').catch((err) => clog('error', 'app', errorMessage(err)));
 };
@@ -140,6 +148,7 @@ $('mute').onclick = () => {
         clearPlayback();
     else
         playbackWindow.resume();
+    reminder.sync();
 };
 $('saveAll').onclick = async () => { await saveAccounts(); await saveSettings(); };
 // rules (what to say), different for each platform
@@ -320,7 +329,7 @@ showPanel(['live', 'messages', 'audio', 'accounts', 'log'].includes(savedPanel) 
 // ---------- start: show the saved platform, then listen to the server ----------
 setPlatform(await loadAccounts(platform));
 // If the page is newer than the running server (after an update), say so instead of failing quietly.
-const NEEDS_SERVER_VERSION = 10;
+const NEEDS_SERVER_VERSION = 11;
 fetch('/api/version').then((r) => (r.ok ? r.json() : { version: 0 })).catch(() => ({ version: 0 }))
     .then((v) => {
     if (v.version < NEEDS_SERVER_VERSION || !v.appVersion) {
@@ -344,6 +353,7 @@ const es = new EventSource('/events');
 es.onerror = () => {
     lockPlatform(null);
     live.transition({ state: 'error', platform: null, owner: null });
+    reminder.sync();
     clearPlayback();
     document.body.dataset.state = $('status').className = 'error';
     const closed = es.readyState === EventSource.CLOSED;
@@ -365,6 +375,8 @@ es.onmessage = (m) => {
         document.body.dataset.state = d.state;
         $('pillText').textContent = d.state === 'connected' ? `Connected to ${d.platform ? PLATFORM_NAME[d.platform] : 'live'}` : d.state === 'connecting' ? 'Connecting...' : d.state === 'error' ? 'Problem, see Live' : 'Not connected';
         const { stop, announce } = live.transition(d);
+        if (stop || announce)
+            reminder.sync();
         if (d.state === 'connected' && !live.audible) {
             $('pillText').textContent = 'Connected in another tab';
             $('statusMsg').textContent = d.message + '. This tab is silent. Click Connect to take over playback.';
@@ -385,6 +397,8 @@ es.onmessage = (m) => {
         live.pulse = d;
         renderLive();
     }
+    else if (d.type === 'shareActivity' && d.owner === live.owner)
+        reminder.restart();
     else if (d.type === 'gifts')
         setCatalog(d.gifts);
     else if (d.type === 'log')
@@ -397,8 +411,11 @@ es.onmessage = (m) => {
                 handleEvent(d);
             return;
         }
-        if (live.receive(d))
+        if (live.receive(d)) {
+            if (d.kind === 'like')
+                reminder.restart();
             handleEvent(d);
+        }
         scheduleActivity();
     }
 };

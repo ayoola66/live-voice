@@ -48,6 +48,7 @@ export interface LogEntry {
 }
 export type CatalogItem = { name: string; diamonds: number };
 export interface StreamPayloads {
+  shareActivity: { owner: string | null };
   event: LiveEvent;
   status: LiveStatus & { logRun?: string };
   log: { entry: LogEntry };

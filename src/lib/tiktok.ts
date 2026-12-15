@@ -59,7 +59,11 @@ export async function connectTikTok(session: Session, context: ProviderContext) 
     const name = (d: Activity) => d.user?.nickname || d.user?.uniqueId || '';
     onActivity(WebcastEvent.MEMBER, (d, receivedAt) => send('join', name(d), { receivedAt, userId: flow.senderKey(d, name(d)) }));
     onActivity(WebcastEvent.FOLLOW, (d, receivedAt) => send('follow', name(d), { receivedAt }));
-    onActivity(WebcastEvent.SHARE, (d, at) => flow.share(d, name, at));
+    onActivity(WebcastEvent.SHARE, (d, at) => {
+      // Reset the quiet timer immediately, before grouped shares wait for a thank-you.
+      context.push('shareActivity', { owner: session.owner });
+      flow.share(d, name, at);
+    });
     onActivity(WebcastEvent.LIKE, (d, receivedAt) => send('like', name(d), { receivedAt, userId: flow.senderKey(d, name(d)), count: d.count ?? d.likeCount }));
     let emptyChatWarned = 0;
     onActivity(WebcastEvent.CHAT, (d, at) => {

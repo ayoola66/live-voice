@@ -11,6 +11,7 @@ import { registerStorage } from './lib/storage';
 import { registerVoice } from './lib/voice';
 import { registerSessions } from './lib/sessions';
 import { registerSimulation } from './lib/simulate';
+import { listenDesktop, openDesktop } from './lib/desktop';
 
 // Your settings, keys, log and sounds live next to this file. Tests point this somewhere else so they never touch yours.
 // LIVEVOICE_DATA_DIR is the old name of this setting (the app used to be called LiveVoice); still honoured.
@@ -118,12 +119,33 @@ app.delete('/api/sounds/:name', soundLimit, (req, res) => {
 });
 
 const PORT = Number(process.env.PORT || 3000);
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(`StreamSay running: open http://localhost:${PORT}`);
+function ready(port: number) {
+  const url = `http://localhost:${port}`;
+  console.log(`StreamSay running: open ${url}`);
+  if (process.env.STREAMSAY_DESKTOP_LAUNCH === '1') {
+    if (process.env.STREAMSAY_READY_FILE) fs.writeFileSync(process.env.STREAMSAY_READY_FILE, url);
+    openDesktop(url);
+  }
   // Kokoro is the default voice: load it now so the first spoken line is not slow (first run downloads about 90 MB).
   if ((storage.loadSettings()?.common?.engine ?? 'kokoro') === 'kokoro') {
     log('info', 'voice', 'Loading the Kokoro voice (the first time it downloads about 90 MB)...');
     loadKokoro().then(() => log('ok', 'voice', 'Kokoro voice is ready'))
       .catch((err) => log('warn', 'voice', `Kokoro voice could not load, the browser voice will be used: ${err?.cause?.message || err?.message || err}`));
   }
-});
+}
+
+if (process.env.STREAMSAY_DESKTOP_LAUNCH === '1') {
+  listenDesktop(app, PORT).then(ready).catch((error: Error) => {
+    console.error(`StreamSay could not start. ${error.message}`);
+    process.exit(1);
+  });
+} else {
+  const server = app.listen(PORT, '127.0.0.1', (error?: Error) => {
+    if (error) {
+      console.error(`StreamSay could not start. ${error.message}`);
+      process.exit(1);
+    }
+    const address = server.address();
+    if (address && typeof address !== 'string') ready(address.port);
+  });
+}

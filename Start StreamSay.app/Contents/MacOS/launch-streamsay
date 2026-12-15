@@ -1,0 +1,51 @@
+#!/bin/zsh -f
+# Finder starts this executable directly, without opening Terminal or its default shell.
+project_dir="${0:A:h:h:h:h}"
+
+dialog() {
+  /usr/bin/osascript - "$@" <<'APPLESCRIPT'
+on run argv
+  display dialog (item 1 of argv) with title "StreamSay" buttons {(item 2 of argv)} default button 1
+end run
+APPLESCRIPT
+}
+
+if [[ ! -f "$project_dir/start-mac.command" ]]; then
+  dialog "StreamSay needs the rest of the extracted folder. Keep this launcher next to start-mac.command. If macOS moved the app for security, use start-mac.command from the folder." "OK"
+  exit 1
+fi
+
+# A private temporary directory carries startup status between the launcher and server.
+work_dir=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/streamsay-launch.XXXXXXXX") || exit 1
+cleanup() {
+  if [[ -n "$server_pid" ]]; then
+    kill -TERM "$server_pid" 2>/dev/null
+    wait "$server_pid" 2>/dev/null
+  fi
+  /bin/rm -rf -- "$work_dir"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+ready_file="${STREAMSAY_READY_FILE:-$work_dir/url}"
+STREAMSAY_READY_FILE="$ready_file" /bin/zsh -f "$project_dir/start-mac.command" >"$work_dir/startup" 2>&1 &
+server_pid=$!
+while [[ ! -s "$ready_file" ]] && kill -0 "$server_pid" 2>/dev/null; do
+  /bin/sleep 0.2
+done
+if [[ ! -s "$ready_file" ]]; then
+  message="StreamSay could not start. $(/usr/bin/tail -n 8 "$work_dir/startup")"
+  if [[ -n "$STREAMSAY_NO_BROWSER" ]]; then
+    print -u2 -r -- "$message"
+  else
+    dialog "$message" "OK"
+  fi
+  exit 1
+fi
+
+if [[ -n "$STREAMSAY_NO_BROWSER" ]]; then
+  wait "$server_pid"
+else
+  url=$(<"$ready_file")
+  dialog "StreamSay is running at $url. Keep it running while you stream." "Stop StreamSay"
+fi

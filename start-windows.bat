@@ -1,4 +1,5 @@
 @echo off
+setlocal
 rem Double-click this file to start StreamSay. It opens the page in your browser.
 rem Close this window (or press Ctrl+C) to stop StreamSay.
 cd /d "%~dp0"
@@ -36,5 +37,6 @@ if errorlevel 1 (
   call npm ci
   if errorlevel 1 ( echo The install failed. Check your internet connection and try again. & pause & exit /b 1 )
 )
-if not defined STREAMSAY_NO_BROWSER start "" cmd /c "timeout /t 3 >nul & start http://localhost:3000"
-call npm start
+set "STREAMSAY_DESKTOP_LAUNCH=1"
+node server.js
+if errorlevel 1 ( pause & exit /b 1 )

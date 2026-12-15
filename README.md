@@ -25,8 +25,8 @@ The videos were made under the old name, so they call the program LiveVoice. Eve
 1. Press the green **Code** button at the top of this page, then **Download ZIP**.
 2. Unzip it somewhere you will find again, such as your Documents folder.
 3. Install **Node.js**, a free program StreamSay needs. Go to https://nodejs.org, press the green **LTS** button, open the file it downloads, and click Continue (Mac) or Next (Windows) until it finishes. No Terminal needed. If you skip this, the start file in the next step opens that page for you.
-4. On a Mac double-click `start-mac.command`. On Windows double-click `start-windows.bat`.
-5. Your browser opens StreamSay at http://localhost:3000. Now follow the videos above.
+4. On a Mac double-click **Start StreamSay** inside the extracted folder. On Windows double-click `start-windows.bat`.
+5. Your browser opens StreamSay. It uses port 3000 if available and tries 3001, 3002 and so on if needed. Now follow the videos above.
 
 Full step-by-step help, including what to do if your computer blocks the file the first time, is in the sections further down.
 
@@ -132,10 +132,9 @@ That is all. If you forget, the start file in the next step opens the Node.js pa
 
 ### On a Mac
 
-Double-click `start-mac.command`.
+Double-click **Start StreamSay** (`Start StreamSay.app`) in the extracted folder. Keep it with the other StreamSay files. It starts without opening Terminal.
 
-- **First time only.** macOS may say it cannot open the file because it came from the internet. Right-click the file, choose **Open**, then press **Open** again. If that does not offer it, go to System Settings, Privacy & Security, scroll down, and press **Open Anyway**.
-- If double-clicking does nothing or opens a text editor, open Terminal, type `cd ` (with a space), drag the StreamSay folder into the window, press Enter, then type `chmod +x start-mac.command` and press Enter. Double-click the file again.
+If macOS blocks the unsigned app or it cannot see the rest of the extracted folder, use the terminal steps below. `start-mac.command` is also available for Macs with a standard Terminal setup.
 
 ### On Windows
 
@@ -145,9 +144,9 @@ Double-click `start-windows.bat`.
 
 ### What happens next (Mac and Windows)
 
-The first run installs what StreamSay needs. That takes about a minute and needs internet. Then your browser opens http://localhost:3000. If it does not open, type that address into Chrome or Edge yourself.
+The first run installs what StreamSay needs. That takes about a minute and needs internet. Your browser opens once StreamSay is ready. If the browser does not open, use the address shown in the StreamSay window.
 
-A black window stays open while StreamSay runs. Close it, or press Ctrl+C in it, to stop StreamSay. It does not start by itself when you restart your computer.
+On a Mac, click **Stop StreamSay** in the StreamSay window when you finish. On Windows, close the command window or press Ctrl+C. StreamSay starts when you open the launcher.
 
 ### From the terminal (Mac, Windows or Linux)
 
@@ -265,10 +264,10 @@ Download the new ZIP or run `git pull`, then start StreamSay again. The double-c
 | No sound | Click anywhere on the page once. Check the browser tab is not muted, the computer volume, and the volume under Sound & voice. |
 | "Node.js is not installed" | Install Node.js (step 2), close the window and start again. |
 | The install fails | Check your internet connection and start again. |
-| Mac will not open the file | Right-click the file, choose Open (see step 3). |
+| Mac will not open the app | Use the terminal steps in section 3. |
 | Windows blocks the file | More info, then Run anyway. |
 | "The server is older than this page" | Close StreamSay and start it again. |
-| Port 3000 is already in use | Mac or Linux: `PORT=3001 npm start`. Windows: `set PORT=3001` and then `npm start`. Then open http://localhost:3001 yourself. |
+| Port 3000 is already in use | The double-click launchers try the next free port. If you start manually, use `PORT=3001 npm start` on Mac or Linux. On Windows, run `set PORT=3001` and then `npm start`. Open http://localhost:3001. |
 | Something else | Open the **Log** tab, press **Copy log**, and review the summary before sharing. It includes timings and categories. Names and comments remain visible in Live activity. Diagnostic entries use fixed categories. |
 
 If you see **Settings changed elsewhere**, reload the older tab before editing again. The newer save on disk is protected. If StreamSay cannot read your settings, it disables saving until you fix the file and reload. Blank API key fields keep the existing keys.

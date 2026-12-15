@@ -156,6 +156,34 @@ test('server reports the version the page needs', async () => {
   assert.equal(appVersion, require('../package-lock.json').packages[''].version);
 });
 
+test('desktop launch skips an occupied port and announces the address it serves', async () => {
+  const occupied = net.createServer();
+  await new Promise((resolve, reject) => occupied.listen(0, '127.0.0.1', resolve).once('error', reject));
+  const first = occupied.address().port;
+  const desktopData = fs.mkdtempSync(path.join(os.tmpdir(), 'streamsay-desktop-'));
+  const readyFile = path.join(desktopData, 'url');
+  fs.writeFileSync(path.join(desktopData, 'settings.json'), JSON.stringify(settings({})));
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: ROOT,
+    env: { ...process.env, PORT: String(first), STREAMSAY_DATA_DIR: desktopData, STREAMSAY_DESKTOP_LAUNCH: '1',
+      STREAMSAY_NO_BROWSER: '1', STREAMSAY_READY_FILE: readyFile },
+  });
+  const exited = new Promise(resolve => child.once('close', resolve));
+  try {
+    await until(() => fs.existsSync(readyFile) && fs.statSync(readyFile).size, 10000, 'the desktop address');
+    const address = new URL(fs.readFileSync(readyFile, 'utf8'));
+    assert.ok(Number(address.port) > first);
+    const version = await fetch(new URL('/api/version', address)).then(r => r.json());
+    assert.equal(version.appVersion, require('../package.json').version);
+    assert.equal(occupied.address().port, first);
+  } finally {
+    child.kill();
+    await exited;
+    await new Promise(resolve => occupied.close(resolve));
+    fs.rmSync(desktopData, { recursive: true, force: true });
+  }
+});
+
 test('blank key fields and unrelated changes retain the local Euler key without returning it', async () => {
   await post('/api/config', { eulerApiKey: 'test-only' });
   for (const change of [{ eulerApiKey: '' }, { eulerApiKey: '  ' }, { youtubePollSeconds: 8 }]) {

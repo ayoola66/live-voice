@@ -10,11 +10,14 @@ const approved = [
   'LICENSE',
   'README.md',
   'SECURITY.md',
+  'Start StreamSay.app/Contents/Info.plist',
+  'Start StreamSay.app/Contents/MacOS/launch-streamsay',
   'docs/videos/1-get-euler-key.png',
   'docs/videos/2-paste-key.png',
   'docs/videos/3-first-test.png',
   'docs/videos/social-preview.png',
   'lib/check-install.js',
+  'lib/desktop.js',
   'lib/errors.js',
   'lib/flow.js',
   'lib/logging.js',
@@ -64,6 +67,7 @@ const approved = [
   'server.js',
   'src/contracts.d.ts',
   'src/lib/check-install.ts',
+  'src/lib/desktop.ts',
   'src/lib/errors.ts',
   'src/lib/flow.ts',
   'src/lib/logging.ts',
@@ -136,6 +140,7 @@ try {
     } finally { closeSync(fd); }
   }
   chmodSync(join(work,'start-mac.command'), 0o755);
+  chmodSync(join(work,'Start StreamSay.app/Contents/MacOS/launch-streamsay'), 0o755);
   await $`zip -q -X release.zip ${approved}`.cwd(work);
   renameSync(join(work,'release.zip'), target);
   console.log('Created ../StreamSay-share.zip from', approved.length, 'approved files');

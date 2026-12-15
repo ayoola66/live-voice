@@ -23,6 +23,7 @@ try {
   const folders = ['src','lib','public','test','qa','docs/videos'];
   const expected = ['.npmrc','LICENSE','README.md','SECURITY.md','package.json','package-lock.json',
     'tsconfig.browser.json','tsconfig.server.json','start-mac.command','start-windows.bat','server.js',
+    'Start StreamSay.app/Contents/Info.plist','Start StreamSay.app/Contents/MacOS/launch-streamsay',
     ...(await $`git ls-files -z -- ${folders}`.text()).split('\0').filter(Boolean)].sort();
   assert.deepEqual(files,expected);
   for (const item of files) assert(!/(^|\/)(\.streamsay-recovery|.*\.log|.*\.tmp|config\.json|settings\.json|\.env.*)(\/|$)/.test(item));
@@ -42,6 +43,7 @@ try {
     renameSync(moved,entry);
   }
   await $`test -x start-mac.command`.cwd(unpacked);
+  await $`test -x ${'Start StreamSay.app/Contents/MacOS/launch-streamsay'}`.cwd(unpacked);
   await $`bun install --lockfile-only --ignore-scripts`.cwd(unpacked).quiet();
   await $`bun ci --ignore-scripts --omit=optional`.cwd(unpacked).quiet();
   await $`node lib/check-install.js`.cwd(unpacked);

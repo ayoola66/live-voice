@@ -1,10 +1,21 @@
-#!/bin/zsh -l
+#!/bin/zsh -f
 # Double-click this file to start StreamSay. It opens the page in your browser.
 # Close the window (or press Ctrl+C) to stop StreamSay.
-cd "$(dirname "$0")" || exit 1
-[ -f ~/.zshrc ] && source ~/.zshrc 2>/dev/null
-PORT=${PORT:-3000}
-pause() { read -k 1 "?Press any key to close..."; }
+cd -- "${0:A:h}" || exit 1
+export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin"
+pause() { [[ -t 0 ]] && read -k 1 "?Press any key to close..."; }
+
+supported_node() {
+  node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0 : 1)' >/dev/null 2>&1
+}
+# Finder has a minimal PATH. Try a standard nvm installation when Node is missing or too old.
+if ! supported_node; then
+  export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+  if [[ -s "$NVM_DIR/nvm.sh" ]]; then
+    source "$NVM_DIR/nvm.sh" --no-use
+    nvm use --silent default >/dev/null 2>&1
+  fi
+fi
 
 # StreamSay needs Node.js 20 or newer. If it is missing or too old, open the download page and explain.
 need_node() {
@@ -21,17 +32,12 @@ need_node() {
 }
 if ! command -v node >/dev/null 2>&1; then
   need_node "It is not installed on this computer yet."
-elif ! node -e 'process.exit(parseInt(process.versions.node) >= 20 ? 0 : 1)' >/dev/null 2>&1; then
+elif ! supported_node; then
   need_node "The one on this computer is too old."
-fi
-if lsof -ti:$PORT -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "StreamSay is already running. Opening it."
-  [ -z "$STREAMSAY_NO_BROWSER" ] && open "http://localhost:$PORT"
-  exit 0
 fi
 if ! node lib/check-install.js; then
   echo "Installing what StreamSay needs (about a minute)..."
   npm ci || { echo "The install failed. Check your internet connection and try again."; pause; exit 1; }
 fi
-[ -z "$STREAMSAY_NO_BROWSER" ] && (sleep 2; open "http://localhost:$PORT") &
-PORT=$PORT npm start
+export STREAMSAY_DESKTOP_LAUNCH=1
+exec node server.js

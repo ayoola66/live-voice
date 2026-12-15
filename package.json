@@ -1,6 +1,6 @@
 {
   "name": "streamsay",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Speaks joins, gifts, shares and comments from your TikTok or YouTube live, out loud, on your own computer",
   "engines": {
     "node": ">=20"

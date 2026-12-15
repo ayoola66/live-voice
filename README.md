@@ -2,15 +2,28 @@
 
 **StreamSay speaks your TikTok or YouTube live out loud.** It says who joined, who gifted, who followed and what people comment, so you can look at your viewers instead of your phone. It is free.
 
+[![Download StreamSay for Mac and Windows](https://raw.githubusercontent.com/ayoola66/streamsay/main/.github/download.svg)](https://github.com/ayoola66/streamsay/releases/latest/download/StreamSay.zip)
+
+One ZIP works on both Mac and Windows. [View the latest release notes](https://github.com/ayoola66/streamsay/releases/latest).
+
+## Start in three steps
+
+1. **Download** the ZIP using the button above. You’ll need a computer and an internet connection for setup.
+2. **Install [Node.js LTS](https://nodejs.org/)** once if you don’t already have Node.js 20 or newer.
+3. **Extract the ZIP** and open the launcher for your computer. Keep all the files together.
+
+| Computer | Open StreamSay |
+| --- | --- |
+| **Mac** | Double-click the ZIP in Finder. Open the extracted folder and double-click **Start StreamSay**. |
+| **Windows** | Right-click the ZIP and choose **Extract All**. Open the extracted folder and double-click **start-windows.bat**. |
+
+Your browser opens automatically. The first start can take a minute while StreamSay installs what it needs. [Get help starting StreamSay](#3-start-streamsay).
+
 *StreamSay was called LiveVoice until December 2026. If you find the old name in a video or a link, it is the same program.*
 
-> ## Computer software: Mac or Windows only
->
-> StreamSay runs on a **Mac or a Windows computer**. It is **not an app for phones or tablets** and it will not run on them. Your live can come from your phone, but StreamSay itself has to run on a computer next to you. A phone and tablet version may come later, and that is not promised.
+## Set up StreamSay
 
-## Watch the three videos first
-
-**Please watch these before you start.** They show every step on screen, so you know exactly how to use StreamSay. Together they take about two minutes. Watch them in order.
+**Watch these after you open StreamSay.** They show every step on screen, so you know exactly how to use StreamSay. Together they take about two minutes. Watch them in order.
 
 | | |
 |---|---|
@@ -18,17 +31,6 @@
 | [![Step 2: paste your key into StreamSay](docs/videos/2-paste-key.png)](https://youtu.be/f0YFHdmRVcE) | **2. Paste your key into StreamSay** (28 s)<br>One box on the Accounts tab. It saves by itself and stays on your computer. |
 | [![Step 3: first test, then go live](docs/videos/3-first-test.png)](https://youtu.be/ucaQnKVyOYI) | **3. First test, then go live** (39 s)<br>Type your username, press a test gift, hear it, then press Connect once you are live. |
 
-The videos were made under the old name, so they call the program LiveVoice. Everything they show is the same in StreamSay. They start after it is on your computer, and the next part shows how to get it there.
-
-## Get StreamSay onto your computer
-
-1. Press the green **Code** button at the top of this page, then **Download ZIP**.
-2. Unzip it somewhere you will find again, such as your Documents folder.
-3. Install **Node.js**, a free program StreamSay needs. Go to https://nodejs.org, press the green **LTS** button, open the file it downloads, and click Continue (Mac) or Next (Windows) until it finishes. No Terminal needed. If you skip this, the start file in the next step opens that page for you.
-4. On a Mac double-click **Start StreamSay** inside the extracted folder. On Windows double-click `start-windows.bat`.
-5. Your browser opens StreamSay. It uses port 3000 if available and tries 3001, 3002 and so on if needed. Now follow the videos above.
-
-Full step-by-step help, including what to do if your computer blocks the file the first time, is in the sections further down.
 
 ## Free, and how to say thanks
 
@@ -113,10 +115,9 @@ StreamSay does one job: it reads your live out loud. It has no on-screen overlay
 
 ## 1. Get the files
 
-Use the [official StreamSay repository](https://github.com/ayoola66/streamsay/tree/main). Check that the owner is **ayoola66** and the branch is **main**. A fork can contain different code. See [security checks and known issues](SECURITY.md).
+[Download StreamSay for Mac and Windows](https://github.com/ayoola66/streamsay/releases/latest/download/StreamSay.zip) and extract the ZIP into its own folder. Check that the [official release](https://github.com/ayoola66/streamsay/releases/latest) comes from **ayoola66/streamsay**. See [security checks and known issues](SECURITY.md).
 
-- **Download:** on this GitHub page press the green **Code** button, then **Download ZIP**, then unzip it somewhere you will find again, such as your Documents folder.
-- **Git:** `git clone https://github.com/ayoola66/streamsay.git`
+Developers can also clone the repository with `git clone https://github.com/ayoola66/streamsay.git`.
 
 ## 2. Install Node.js (once)
 
@@ -253,7 +254,7 @@ To move to another computer, copy `config.json` and `settings.json` across. For 
 
 ## Updating
 
-Download the new ZIP or run `git pull`, then start StreamSay again. The double-click files check the installed libraries and refresh outdated versions from the lockfile. This may download the voice model again. Keep your own `config.json` and `settings.json` if you replaced the folder.
+Close StreamSay. [Download StreamSay for Mac and Windows](https://github.com/ayoola66/streamsay/releases/latest/download/StreamSay.zip) and extract it into a new folder. Copy your `config.json` and `settings.json` from your old folder before starting the new version. If you cloned the repository, run `git pull` instead. The double-click files check the installed libraries and refresh outdated versions from the lockfile. This may download the voice model again.
 
 ## Problems
 

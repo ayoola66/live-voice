@@ -1,8 +1,9 @@
 // StreamSay: reads out joins, gifts, follows etc. from your TikTok or YouTube live.
-// Run: npm start   then open http://localhost:3000
+// Run: bun run start   then open http://localhost:3000
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require('tiktok-live-connector');
 const { EventFlow } = require('./lib/flow');
 
@@ -35,28 +36,35 @@ const publicConfig = () => {
 
 // ---- browser push (Server-Sent Events) ----
 const clients = new Set();
-let status = { state: 'idle', platform: null, message: 'Not connected' };
+let status = { state: 'idle', platform: null, message: 'Not connected', owner: null };
 function push(type, data) {
   const line = `data: ${JSON.stringify({ type, ...data })}\n\n`;
   for (const res of clients) res.write(line);
 }
-function setStatus(state, platform, message) {
-  status = { state, platform, message };
+function setStatus(state, platform, message, owner = null) {
+  status = { state, platform, message, owner };
   console.log(`[${platform || '-'}] ${state}: ${message}`);
   push('status', status);
   log(state === 'error' ? 'error' : state === 'connected' ? 'ok' : 'info', platform || 'app', message);
 }
 
-// ---- Log: everything that worked or failed, kept in memory (last 1000) and in streamsay.log ----
+// ---- Log: recent entries in memory and diagnostic history in streamsay.log ----
 const LOG_PATH = path.join(DATA_DIR, 'streamsay.log');
 const LOG_LEVELS = ['ok', 'info', 'skip', 'warn', 'error'];
+const LOG_WINDOW_MS = 5 * 60_000;
+const LOG_ENTRY_LIMIT = 5_000;
 try { if (fs.statSync(LOG_PATH).size > 2_000_000) fs.truncateSync(LOG_PATH); } catch {}
 const logs = [];
 let logId = 0;
+function pruneLogs(now) {
+  let drop = Math.max(0, logs.length - LOG_ENTRY_LIMIT);
+  while (drop < logs.length && logs[drop].t < now - LOG_WINDOW_MS) drop++;
+  if (drop) logs.splice(0, drop);
+}
 function log(level, src, msg) {
   const entry = { id: ++logId, t: Date.now(), level: LOG_LEVELS.includes(level) ? level : 'info', src: String(src).slice(0, 20), msg: String(msg).slice(0, 600) };
   logs.push(entry);
-  if (logs.length > 1000) logs.shift();
+  pruneLogs(entry.t);
   try { fs.appendFileSync(LOG_PATH, `${new Date(entry.t).toISOString()} [${entry.level}] ${entry.src}: ${entry.msg}\n`); } catch {}
   push('log', { entry });
 }
@@ -97,85 +105,136 @@ function emit(platform, kind, user, extra = {}) {
 
 // The waiting-and-grouping rules (tapped-gift streaks, power shares, gift rushes, gift-before-comment order)
 // live in lib/flow.js, where they are tested. It calls emit() when something is ready to be spoken.
-const flow = new EventFlow({
-  emit: (kind, user, extra) => emit('tiktok', kind, user, extra),
-  log,
-  opts: () => ({ ...burstSettings(), host: config.tiktokUsername }),
-});
+const HISTORY_WINDOW_MS = 30_000;
+let currentSession = null;
+
+function ownerToken(value) {
+  return typeof value === 'string' && value.length <= 128 ? value || null : null;
+}
+
+function stopSession(closeConnection = true) {
+  const session = currentSession;
+  currentSession = null;
+  if (!session) return;
+  session.abort.abort();
+  session.flow?.clear();
+  if (closeConnection && session.connection?.isConnected) closeTikTok(session.connection);
+}
+
+function closeTikTok(connection) {
+  void connection.disconnect().catch(() => {});
+}
+
+function endSession(session, state, message, closeConnection = true) {
+  if (currentSession !== session) return;
+  stopSession(closeConnection);
+  setStatus(state, session.platform, message, session.owner);
+}
+
+function markConnected(session, message) {
+  setStatus('connected', session.platform, message, session.owner);
+  session.ready = true;
+}
+
+function emitLive(session, kind, user, extra) {
+  if (currentSession === session && session.ready) emit(session.platform, kind, user, { ...extra, owner: session.owner });
+}
+
+function tiktokTime(event) {
+  const value = Number(event.common?.createTime || event.createTime);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return value < 1e12 ? value * 1000 : value;
+}
 
 // ---- TikTok (unofficial: reverse-engineered connection via tiktok-live-connector) ----
-let tiktok = null;
-async function connectTikTok() {
+async function connectTikTok(session) {
   const username = config.tiktokUsername.replace(/^@/, '').trim();
-  if (!username) return setStatus('error', 'tiktok', 'Type your TikTok username under Accounts first.');
-  setStatus('connecting', 'tiktok', `Connecting to @${username}...`);
-  const conn = new TikTokLiveConnection(username, {
-    signApiKey: config.eulerApiKey || undefined,
-    // Off on purpose: fetching the full gift list uses Euler's paid (Business plan) signing route.
-    // Gift names still arrive with every gift event, and the gift list fills in as gifts are seen.
-    enableExtendedGiftInfo: false,
-  });
-  tiktok = conn;
-  const name = (d) => d.user?.nickname || d.user?.uniqueId;
-
-  conn.on(WebcastEvent.MEMBER, (d) => emit('tiktok', 'join', name(d)));
-  conn.on(WebcastEvent.FOLLOW, (d) => emit('tiktok', 'follow', name(d)));
-  conn.on(WebcastEvent.SHARE, (d) => flow.share(d, name)); // grouped: a power share is one event, not sixty
-  conn.on(WebcastEvent.LIKE, (d) => emit('tiktok', 'like', name(d), { count: d.count ?? d.likeCount }));
-  let emptyChatWarned = 0;
-  conn.on(WebcastEvent.CHAT, (d) => {
-    const text = d.content ?? d.comment ?? '';  // v3 calls it content, older versions called it comment
-    if (!text && emptyChatWarned++ < 3) log('warn', 'tiktok', `A chat message arrived with no text. Fields received: ${Object.keys(d).join(', ')}`);
-    flow.chat(d, name, text); // waits behind the same person's gift, so the gift is thanked first
-  });
-  conn.on(WebcastEvent.GIFT, (d) => flow.gift(d, name));
-  conn.on(WebcastEvent.STREAM_END, () => setStatus('idle', 'tiktok', 'The live has ended'));
-  conn.on(ControlEvent.DISCONNECTED, () => {
-    if (tiktok === conn) setStatus('idle', 'tiktok', 'Disconnected');
-  });
-  conn.on(ControlEvent.ERROR, (e) => {
-    console.log('[tiktok] error:', e?.info || e?.message || e);
-    log('error', 'tiktok', `TikTok connection error: ${e?.info || e?.message || e}`);
-  });
-
+  if (!username) return endSession(session, 'error', 'Type your TikTok username under Accounts first.');
+  setStatus('connecting', 'tiktok', `Connecting to @${username}...`, session.owner);
   try {
+    const conn = session.connection = new TikTokLiveConnection(username, {
+      signApiKey: config.eulerApiKey || undefined,
+      // The signer supplies the initial batch before the websocket connects.
+      processInitialData: true,
+      // The full gift list uses Euler's paid route. Live gift messages already include names.
+      enableExtendedGiftInfo: false,
+    });
+    const send = (kind, user, extra) => emitLive(session, kind, user, extra);
+    const flow = session.flow = new EventFlow({
+      emit: send,
+      log,
+      opts: () => ({ ...burstSettings(), host: username }),
+    });
+    const startup = [];
+    const onActivity = (event, handle) => conn.on(event, (d) => {
+      if (currentSession !== session) return;
+      const timestamp = tiktokTime(d);
+      if (timestamp === null ? !session.ready : timestamp < session.cutoff) return;
+      if (session.ready) handle(d);
+      else startup.push(() => handle(d));
+    });
+    const name = (d) => d.user?.nickname || d.user?.uniqueId;
+    onActivity(WebcastEvent.MEMBER, (d) => send('join', name(d)));
+    onActivity(WebcastEvent.FOLLOW, (d) => send('follow', name(d)));
+    onActivity(WebcastEvent.SHARE, (d) => flow.share(d, name));
+    onActivity(WebcastEvent.LIKE, (d) => send('like', name(d), { count: d.count ?? d.likeCount }));
+    let emptyChatWarned = 0;
+    onActivity(WebcastEvent.CHAT, (d) => {
+      const text = d.content ?? d.comment ?? '';
+      if (!text && emptyChatWarned++ < 3) log('warn', 'tiktok', `A chat message arrived with no text. Fields received: ${Object.keys(d).join(', ')}`);
+      flow.chat(d, name, text);
+    });
+    onActivity(WebcastEvent.GIFT, (d) => flow.gift(d, name));
+    conn.on(WebcastEvent.STREAM_END, () => {
+      if (session.ready) endSession(session, 'idle', 'The live has ended', false);
+    });
+    conn.on(ControlEvent.DISCONNECTED, () => endSession(session, 'idle', 'Disconnected'));
+    conn.on(ControlEvent.ERROR, (e) => {
+      if (currentSession === session) log('error', 'tiktok', `TikTok connection error: ${e?.info || e?.message || e}`);
+    });
+
     const state = await conn.connect();
-    setStatus('connected', 'tiktok', `Connected to @${username} (room ${state.roomId})`);
+    // The connector cannot abort a sign request. Close any socket it opens after Stop or a replacement.
+    if (currentSession !== session) return closeTikTok(conn);
     // Tell the flow who the host is by number too, so a gift to the host is never counted as a second person (shape not guaranteed, so try each name)
     const owner = state.roomInfo?.owner || {};
     flow.learnHost([owner.id_str, owner.user_id, owner.id, owner.userId, state.roomInfo?.owner_user_id_str, state.roomInfo?.owner_user_id, state.roomInfo?.ownerUserId]);
+    markConnected(session, `Connected to @${username} (room ${state.roomId})`);
+    for (const handle of startup) handle();
+    startup.length = 0;
     saveGiftCatalog(conn.availableGifts);
   } catch (err) {
-    tiktok = null;
     const n = err?.name || '';
     const msg = /Offline/i.test(n) ? `@${username} is not live right now. Go live first, then connect.`
       : /Business plan|PremiumFeature/i.test(`${n} ${err?.message}`) ? 'That step needs a paid Euler Stream plan. Try Connect again; if it keeps happening, remove the Euler key under Accounts.'
       : /RateLimit/i.test(n) ? 'Rate limited by the signing service. Wait a few minutes, or add a free Euler Stream API key under Accounts.'
       : `Could not connect: ${err?.message || n}`;
-    setStatus('error', 'tiktok', msg);
+    endSession(session, 'error', msg);
   }
 }
 
 // ---- YouTube (official YouTube Data API v3) ----
-let youtube = null; // { stop: boolean }
-async function yt(pathname, params) {
-  const url = new URL('https://www.googleapis.com/youtube/v3/' + pathname);
-  for (const [k, v] of Object.entries({ ...params, key: config.youtubeApiKey })) url.searchParams.set(k, v);
-  const res = await fetch(url);
-  const body = await res.json();
-  if (!res.ok) {
-    const reason = body?.error?.errors?.[0]?.reason || '';
-    throw Object.assign(new Error(body?.error?.message || res.statusText), { reason });
-  }
-  return body;
-}
-async function connectYouTube() {
-  const session = { stop: false };
-  youtube = session;
+async function connectYouTube(session) {
+  const { signal } = session.abort;
+  const key = config.youtubeApiKey;
   const handle = '@' + config.youtubeHandle.replace(/^@/, '').trim();
-  if (handle === '@') return setStatus('error', 'youtube', 'Type your YouTube handle under Accounts first.');
-  if (!config.youtubeApiKey) return setStatus('error', 'youtube', 'Add your YouTube API key under Accounts first.');
-  setStatus('connecting', 'youtube', `Looking for a live stream on ${handle}...`);
+  if (handle === '@') return endSession(session, 'error', 'Type your YouTube handle under Accounts first.');
+  if (!key) return endSession(session, 'error', 'Add your YouTube API key under Accounts first.');
+  setStatus('connecting', 'youtube', `Looking for a live stream on ${handle}...`, session.owner);
+  async function yt(pathname, params) {
+    signal.throwIfAborted();
+    const url = new URL('https://www.googleapis.com/youtube/v3/' + pathname);
+    for (const [k, v] of Object.entries({ ...params, key })) url.searchParams.set(k, v);
+    const res = await fetch(url, { signal });
+    const body = await res.json();
+    signal.throwIfAborted();
+    if (!res.ok) {
+      const reason = body?.error?.errors?.[0]?.reason || '';
+      throw Object.assign(new Error(body?.error?.message || res.statusText), { reason });
+    }
+    return body;
+  }
+  const send = (kind, user, extra) => emitLive(session, kind, user, extra);
   try {
     const ch = await yt('channels', { part: 'id', forHandle: handle });
     const channelId = ch.items?.[0]?.id;
@@ -187,10 +246,9 @@ async function connectYouTube() {
     const liveChatId = vid.items?.[0]?.liveStreamingDetails?.activeLiveChatId;
     if (!liveChatId) throw new Error('This live stream has no active chat.');
     const title = vid.items?.[0]?.snippet?.title;
-    setStatus('connected', 'youtube', `Connected to ${handle} live chat${title ? ` ("${title}")` : ''}`);
+    markConnected(session, `Connected to ${handle} live chat${title ? ` ("${title}")` : ''}`);
 
     let pageToken = '';
-    let first = true; // first page is chat history: skip it
     let polls = 0, seen = 0, history = 0;
     let lastLogged = 0;
     // YouTube does not report subscribers in chat, so watch the channel's subscriber count (1 quota unit per check).
@@ -201,17 +259,24 @@ async function connectYouTube() {
       return Number(st.subscriberCount);
     };
     try { subs = await readSubs(); if (subs !== null) log('info', 'youtube', `Watching subscriber count (now ${subs}) to announce new subscribers.`); }
-    catch (err) { log('warn', 'youtube', `Could not read the subscriber count: ${err.message}`); }
-    while (!session.stop) {
+    catch (err) {
+      signal.throwIfAborted();
+      log('warn', 'youtube', `Could not read the subscriber count: ${err.message}`);
+    }
+    while (!signal.aborted) {
       const params = { part: 'snippet,authorDetails', liveChatId, maxResults: 200 };
       if (pageToken) params.pageToken = pageToken;
       const page = await yt('liveChat/messages', params);
       pageToken = page.nextPageToken;
-      const items = page.items || [];
-      if (first) history = items.length;
-      else { seen += items.length; for (const m of items) handleYouTubeMessage(m); }
+      for (const item of page.items || []) {
+        if (!(Date.parse(item.snippet?.publishedAt) >= session.cutoff)) {
+          history++;
+          continue;
+        }
+        seen++;
+        handleYouTubeMessage(item, send);
+      }
       if (polls === 0) log('info', 'youtube', `First chat check done: ${history} older chat messages skipped, now listening for new ones.`);
-      first = false;
       polls++;
       if (seen !== lastLogged) { log('info', 'youtube', `${seen - lastLogged} new chat item${seen - lastLogged === 1 ? '' : 's'} received (${seen} since connecting)`); lastLogged = seen; }
       const wait = Math.max(page.pollingIntervalMillis || 0, config.youtubePollSeconds * 1000);
@@ -221,40 +286,37 @@ async function connectYouTube() {
         lastSubCheck = Date.now();
         try {
           const now = await readSubs();
-          if (now !== null && now > subs) { log('ok', 'youtube', `Subscriber count went from ${subs} to ${now}`); emit('youtube', 'subscribe', '', { count: now - subs }); }
+          if (now !== null && now > subs) { log('ok', 'youtube', `Subscriber count went from ${subs} to ${now}`); send('subscribe', '', { count: now - subs }); }
           if (now !== null) subs = now;
-        } catch (err) { log('warn', 'youtube', `Subscriber count check failed: ${err.message}`); }
+        } catch (err) {
+          signal.throwIfAborted();
+          log('warn', 'youtube', `Subscriber count check failed: ${err.message}`);
+        }
       }
-      await new Promise((r) => setTimeout(r, wait));
+      await sleep(wait, undefined, { signal });
     }
   } catch (err) {
-    if (session.stop) return;
+    if (signal.aborted) return;
     const msg = err.reason === 'quotaExceeded' ? 'YouTube daily API quota used up. It resets at midnight Pacific time.'
       : err.reason === 'liveChatEnded' ? 'The live has ended'
       : err.message;
-    setStatus(err.reason === 'liveChatEnded' ? 'idle' : 'error', 'youtube', msg);
+    endSession(session, err.reason === 'liveChatEnded' ? 'idle' : 'error', msg);
   }
 }
-function handleYouTubeMessage(m) {
+function handleYouTubeMessage(m, send) {
   const s = m.snippet || {};
   const user = m.authorDetails?.displayName;
   switch (s.type) {
-    case 'textMessageEvent': return emit('youtube', 'chat', user, { text: s.displayMessage });
+    case 'textMessageEvent': return send('chat', user, { text: s.displayMessage });
     case 'superChatEvent':
-      return emit('youtube', 'gift', user, { giftName: `a ${s.superChatDetails?.amountDisplayString} Super Chat`, count: 1, total: Number(s.superChatDetails?.amountMicros) / 1e6 || 0, text: s.superChatDetails?.userComment });
+      return send('gift', user, { giftName: `a ${s.superChatDetails?.amountDisplayString} Super Chat`, count: 1, total: Number(s.superChatDetails?.amountMicros) / 1e6 || 0, text: s.superChatDetails?.userComment });
     case 'superStickerEvent':
-      return emit('youtube', 'gift', user, { giftName: `a ${s.superStickerDetails?.amountDisplayString} Super Sticker`, count: 1, total: Number(s.superStickerDetails?.amountMicros) / 1e6 || 0 });
-    case 'newSponsorEvent': return emit('youtube', 'follow', user, { member: true });
-    case 'memberMilestoneChatEvent': return emit('youtube', 'follow', user, { member: true });
+      return send('gift', user, { giftName: `a ${s.superStickerDetails?.amountDisplayString} Super Sticker`, count: 1, total: Number(s.superStickerDetails?.amountMicros) / 1e6 || 0 });
+    case 'newSponsorEvent': return send('follow', user, { member: true });
+    case 'memberMilestoneChatEvent': return send('follow', user, { member: true });
     case 'membershipGiftingEvent':
-      return emit('youtube', 'gift', user, { giftName: 'gifted memberships', count: s.membershipGiftingDetails?.giftMembershipsCount || 1 });
+      return send('gift', user, { giftName: 'gifted memberships', count: s.membershipGiftingDetails?.giftMembershipsCount || 1 });
   }
-}
-
-async function disconnectAll() {
-  if (tiktok) { const c = tiktok; tiktok = null; try { await c.disconnect(); } catch {} }
-  if (youtube) { youtube.stop = true; youtube = null; }
-  flow.clear(); // after the disconnect, so an event that arrives while closing cannot leave something waiting
 }
 
 // ---- HTTP ----
@@ -281,7 +343,7 @@ app.post('/api/config', (req, res) => {
   res.json(publicConfig());
 });
 // The page checks this number. Raise it (here and in app.js) whenever the page starts needing newer server code.
-const SERVER_VERSION = 7;
+const SERVER_VERSION = 8;
 app.get('/api/version', (req, res) => res.json({ version: SERVER_VERSION }));
 app.get('/api/settings', (req, res) => res.json(loadSettings()));
 app.put('/api/settings', (req, res) => {
@@ -289,19 +351,27 @@ app.put('/api/settings', (req, res) => {
   try { saveSettings(req.body); burstCache.at = 0; res.json({ ok: true, at: Date.now() }); }
   catch (err) { log('error', 'app', `Could not save settings.json: ${err.message}`); res.status(500).json({ error: err.message }); }
 });
-app.get('/api/log', (req, res) => res.json(logs));
+app.get('/api/log', (req, res) => {
+  pruneLogs(Date.now());
+  res.json(logs);
+});
 app.post('/api/log', (req, res) => { log(req.body?.level, req.body?.src || 'app', req.body?.msg || ''); res.json({ ok: true }); });
 app.delete('/api/log', (req, res) => { logs.length = 0; push('logcleared', {}); res.json({ ok: true }); });
-app.post('/api/connect', async (req, res) => {
+app.post('/api/connect', (req, res) => {
+  const receivedAt = Date.now();
+  const requestedAt = req.body.startedAt;
+  const startedAt = Number.isFinite(requestedAt) && requestedAt > 0 ? Math.min(receivedAt, requestedAt) : receivedAt;
   const platform = req.body.platform === 'youtube' ? 'youtube' : 'tiktok';
   config.platform = platform;
   saveConfig();
-  await disconnectAll();
+  stopSession();
+  const session = currentSession = { platform, owner: ownerToken(req.body.owner), cutoff: startedAt - HISTORY_WINDOW_MS, ready: false, abort: new AbortController() };
   res.json({ ok: true });
-  platform === 'youtube' ? connectYouTube() : connectTikTok();
+  if (platform === 'youtube') void connectYouTube(session);
+  else void connectTikTok(session);
 });
-app.post('/api/disconnect', async (req, res) => {
-  await disconnectAll();
+app.post('/api/disconnect', (req, res) => {
+  stopSession();
   setStatus('idle', null, 'Not connected');
   res.json({ ok: true });
 });
@@ -347,11 +417,14 @@ app.post('/api/tts', (req, res) => {
   const voice = KOKORO_VOICES.includes(req.body.voice) ? req.body.voice : 'af_heart';
   const speed = Math.min(1.6, Math.max(0.6, Number(req.body.speed) || 1));
   ttsChain = ttsChain.then(async () => {
+    if (res.destroyed) return;
     try {
       const tts = await loadKokoro();
+      if (res.destroyed) return;
       const audio = await tts.generate(text, { voice, speed });
-      res.type('audio/wav').send(Buffer.from(audio.toWav()));
+      if (!res.destroyed) res.type('audio/wav').send(Buffer.from(audio.toWav()));
     } catch (err) {
+      if (res.destroyed) return;
       console.log('[kokoro] failed:', err?.cause?.message || err?.message || err);
       res.status(503).json({ error: 'Kokoro voice unavailable: ' + (err?.message || err) });
     }
@@ -364,6 +437,9 @@ app.post('/api/simulate', (req, res) => {
   const user = req.body.user ? String(req.body.user).slice(0, 60) : names[Math.floor(Math.random() * names.length)];
   const kind = req.body.kind;
   const platform = req.body.platform === 'youtube' ? 'youtube' : 'tiktok';
+  const owner = ownerToken(req.body.owner);
+  const send = (kind, user, extra) => emit(platform, kind, user, { ...extra, simulated: true, owner });
+  const flow = new EventFlow({ emit: send, log, opts: () => ({ ...burstSettings(), host: config.tiktokUsername }) });
   // These go through the same waiting rules as a real live (lib/flow.js), so you hear the real delays.
   const simName = String(req.body.user || '').slice(0, 60) || 'Ada'; // body.user lets a test send a fancy-font name
   const simUser = { nickname: simName, userId: 'sim-' + simName, uniqueId: simName.toLowerCase() };
@@ -401,7 +477,7 @@ app.post('/api/simulate', (req, res) => {
   const extra = kind === 'gift' ? gifts
     : kind === 'chat' ? { text: String(req.body.text || 'Hello coach, great stream!').slice(0, 200) }
     : kind === 'like' ? { count: 15 } : {};
-  emit(platform, kind, kind === 'subscribe' ? '' : user, kind === 'subscribe' ? { count: 1 } : extra); // subscribers have no name
+  send(kind, kind === 'subscribe' ? '' : user, kind === 'subscribe' ? { count: 1 } : extra); // subscribers have no name
   res.json({ ok: true });
 });
 

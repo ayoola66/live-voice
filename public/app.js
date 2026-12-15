@@ -42,7 +42,7 @@ function buildSettings(stored) {
       // blockedWords is a list; older saves kept one comma-separated string called blocked
       blockedWords: Array.isArray(c.blockedWords) ? c.blockedWords : String(c.blocked || '').split(',').map((w) => w.trim()).filter(Boolean),
       engine: c.engine || 'kokoro', voice: c.voice || '',
-      kokoroVoice: c.kokoroVoice || 'af_heart', rate: c.rate ?? 1, vol: c.vol ?? 1,
+      kokoroVoice: c.kokoroVoice || 'af_heart', giftVoice: c.giftVoice || '', giftKokoroVoice: c.giftKokoroVoice || '', rate: c.rate ?? 1, vol: c.vol ?? 1,
       skipDefaultNames: c.skipDefaultNames ?? true, skipRepeatedChat: c.skipRepeatedChat ?? true, theme: c.theme || '',
     },
   };
@@ -106,14 +106,28 @@ function setTheme(t, save = true) {
 document.querySelectorAll('#theme button').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.t)));
 setTheme(C.theme || document.documentElement.dataset.theme, false);
 
+const HISTORY_MS = 5 * 60 * 1000;
+const MAX_HISTORY_ROWS = 5000;
+function trimHistory(list) {
+  const cutoff = Date.now() - HISTORY_MS;
+  while (list.lastElementChild && (list.childElementCount > MAX_HISTORY_ROWS || Number(list.lastElementChild.dataset.at) < cutoff)) {
+    list.lastElementChild.remove();
+  }
+}
+
 // ---------- the Log card ----------
 let maxLogId = 0, logFilter = 'all';
 const logEntries = [];
 const isProblem = (l) => l === 'warn' || l === 'error';
+function trimLogs() {
+  trimHistory($('syslog'));
+  const cutoff = Date.now() - HISTORY_MS;
+  while (logEntries.length && (logEntries.length > MAX_HISTORY_ROWS || logEntries[0].t < cutoff)) logEntries.shift();
+}
 function addLog(e) {
   if (e.id <= maxLogId) return;
   maxLogId = e.id;
-  logEntries.push(e); if (logEntries.length > 500) logEntries.shift();
+  logEntries.push(e);
   if (e.level === 'error' && e.id > initialLogId && currentPanel !== 'log') $('logBadge').hidden = false;
   const row = el('div', { className: e.level, hidden: logFilter === 'problems' && !isProblem(e.level) },
     el('span', { className: 't', textContent: new Date(e.t).toLocaleTimeString([], { hour12: false }) }),
@@ -121,8 +135,9 @@ function addLog(e) {
     el('span', { className: 's', textContent: e.src }),
     el('span', { className: 'm', textContent: e.msg }));
   row.dataset.level = e.level;
+  row.dataset.at = e.t;
   $('syslog').prepend(row);
-  while ($('syslog').children.length > 500) $('syslog').lastChild.remove();
+  trimLogs();
 }
 document.querySelectorAll('#logFilter button').forEach((b) => (b.onclick = () => {
   logFilter = b.dataset.f;
@@ -131,12 +146,14 @@ document.querySelectorAll('#logFilter button').forEach((b) => (b.onclick = () =>
 }));
 $('logClear').onclick = () => fetch('/api/log', { method: 'DELETE' });
 $('logCopy').onclick = async () => {
+  trimLogs();
   const text = logEntries.map((e) => `${new Date(e.t).toISOString()} [${e.level}] ${e.src}: ${e.msg}`).join('\n');
   try { await navigator.clipboard.writeText(text); $('logNote').textContent = `Copied ${logEntries.length} lines.`; }
   catch { $('logNote').textContent = 'Could not copy. The same text is in streamsay.log next to server.js.'; }
 };
 // Skips are counted and summarised every 15 seconds, so a busy live does not bury the log.
 const skips = new Map();
+let queuedOverflow = 0;
 function noteSkip(reason, example) {
   const s = skips.get(reason) || { n: 0, ex: [] };
   s.n++; if (example && s.ex.length < 3 && !s.ex.includes(example)) s.ex.push(example);
@@ -145,6 +162,10 @@ function noteSkip(reason, example) {
 setInterval(() => {
   for (const [reason, s] of skips) clog('skip', 'rules', `Not spoken (${s.n}): ${reason}${s.ex.length ? `. For example: ${s.ex.join(', ')}` : ''}`);
   skips.clear();
+  if (queuedOverflow) {
+    clog('warn', 'voice', `Skipped ${queuedOverflow} announcement${queuedOverflow === 1 ? '' : 's'} in the last 15 seconds because activity arrived faster than it could be read.`);
+    queuedOverflow = 0;
+  }
 }, 15000);
 
 // ---------- cleaning text before it is spoken ----------
@@ -157,55 +178,69 @@ function isBlocked(s) {
 const fill =(tpl, v) => tpl.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
 
 // ---------- speech queue ----------
-const MAX_QUEUE = 12;
-let queue = [];      // { text, priority, sound }
-let speaking = false;
+const MAX_QUEUE = 120;
+let queue = [];
+let activePlayback = null;
 let muted = false;
-let skipRequested = false;
+let useBrowserFallback = false;
 const soundLabel = (id) => (id.startsWith('builtin:') ? (BUILTIN[id]?.label || id) : id);
 // Reading order when several things wait to be spoken: lower number is read first.
 // Nothing is interrupted, the order only decides who goes next. Same rank = first come, first read.
 const RANK = { system: 0, gift: 0, rush: 0, mention: 1, chat: 2, follow: 3, subscribe: 3, share: 4, powershare: 4, like: 5, join: 6 };
-const STALE_MS = 2 * 60 * 1000; // a comment, follow or join that waited this long behind gifts is not worth reading any more
-function enqueue(text, rank = RANK.chat, sound = '') {
+const CONVERSATION_QUEUE_MS = 30_000;
+function expireQueue() {
+  const now = Date.now();
+  queue = queue.filter((item) => {
+    const limit = item.rank <= RANK.gift ? HISTORY_MS : CONVERSATION_QUEUE_MS;
+    if (now - item.at < limit) return true;
+    noteSkip('announcement expired while waiting to be read');
+    return false;
+  });
+}
+function enqueue(text, rank = RANK.chat, sound = '', event = {}) {
   if (!text && !sound) return;
   if (muted) return noteSkip('Mute is on');
+  expireQueue();
   if (queue.length >= MAX_QUEUE) {
-    let worst = 0; // the last item with the lowest priority
-    queue.forEach((q, i) => { if (q.rank >= queue[worst].rank) worst = i; });
-    if (rank >= queue[worst].rank) { clog('warn', 'voice', `Queue full (${MAX_QUEUE}), dropped: "${text}"`); return; }
-    clog('warn', 'voice', `Queue full, dropped to make room for something more important: "${queue[worst].text}"`);
+    queuedOverflow++;
+    const lowestPriority = queue.at(-1).rank;
+    if (rank > lowestPriority) return;
+    const worst = queue.findIndex((item) => item.rank === lowestPriority);
     queue.splice(worst, 1);
   }
   const i = queue.findIndex((q) => q.rank > rank);
-  queue.splice(i < 0 ? queue.length : i, 0, { text, rank, sound, at: Date.now() });
+  queue.splice(i < 0 ? queue.length : i, 0, { text, rank, sound, at: Date.now(), ...event });
   pump();
 }
-let currentAudio = null;
 function pump() {
+  expireQueue();
   $('queueInfo').textContent = `Queue: ${queue.length}`;
-  if (speaking || !queue.length) return;
-  let item;
-  while ((item = queue.shift())) {
-    if (item.rank >= RANK.chat && Date.now() - item.at > STALE_MS) { noteSkip('waited over 2 minutes behind more important things, too old to read'); continue; }
-    break;
-  }
-  if (!item) { $('queueInfo').textContent = 'Queue: 0'; return; }
+  if (activePlayback || !queue.length) return;
+  const item = queue.shift();
   const { text, sound } = item;
-  speaking = true; skipRequested = false;
+  const controller = new AbortController();
+  const { signal } = controller;
+  activePlayback = { item, controller };
   $('queueInfo').textContent = `Queue: ${queue.length}`;
   document.body.classList.add('speaking');
   $('nowSpeaking').hidden = false;
   $('nowSpeaking').replaceChildren(text ? el('span', {}, 'Now speaking: ', el('b', { textContent: text })) : el('span', { textContent: `Playing ${soundLabel(sound)}` }));
   clog('ok', 'voice', text ? `Speaking: "${text}"${sound ? ` (sound: ${soundLabel(sound)})` : ''}` : `Playing sound: ${soundLabel(sound)}`);
-  let finished = false; // an audio element can report its end twice (pause, then ended); count it once so two lines never start together
-  const done = () => { if (finished) return; finished = true; speaking = false; currentAudio = null; if (!queue.length) { document.body.classList.remove('speaking'); $('nowSpeaking').hidden = true; } pump(); };
-  const speak = () => {
-    if (!text || skipRequested) return done();
-    if (C.engine === 'kokoro') speakKokoro(text, done);
-    else speakBrowser(text, done);
+  const done = () => {
+    if (activePlayback?.controller !== controller) return;
+    activePlayback = null;
+    document.body.classList.remove('speaking');
+    $('nowSpeaking').hidden = true;
+    pump();
   };
-  playSound(sound, speak);   // sound effect first, then the spoken line
+  const gift = item.kind === 'gift' || item.kind === 'rush';
+  const speak = () => {
+    if (signal.aborted) return;
+    if (!text) return done();
+    if (C.engine === 'kokoro' && !useBrowserFallback) speakKokoro(text, done, signal, gift);
+    else speakBrowser(text, done, signal, gift);
+  };
+  playSound(sound, speak, signal);
 }
 
 // ---------- sound effects ----------
@@ -218,7 +253,8 @@ const BUILTIN = {
   'builtin:pop':     { label: 'Pop',     len: 0.3, notes: [[700, 0, 0.07, 'sine', 0.4], [430, 0.05, 0.12, 'sine', 0.35]] },
 };
 let audioCtx = null;
-function playBuiltin(def) {
+function playBuiltin(def, signal) {
+  const oscillators = [];
   audioCtx ??= new AudioContext();
   audioCtx.resume?.().then(() => {
     if (audioCtx.state !== 'running') clog('error', 'sound', 'The browser is blocking sound. Click anywhere on this page once, then try again.');
@@ -232,63 +268,97 @@ function playBuiltin(def) {
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
     osc.connect(gain).connect(audioCtx.destination);
     osc.start(t0 + at); osc.stop(t0 + at + len + 0.05);
+    oscillators.push(osc);
   }
+  signal?.addEventListener('abort', () => oscillators.forEach((osc) => osc.disconnect()), { once: true });
 }
 // id is '' (no sound), 'builtin:...' or a file name from the sounds folder. done() is always called once.
-function playSound(id, done = () => {}, track = true) {
+function playSound(id, done = () => {}, signal) {
   if (!id) return done();
   if (id.startsWith('builtin:')) {
     const def = BUILTIN[id];
     if (!def) return done();
-    playBuiltin(def);
-    return setTimeout(done, def.len * 1000);
+    playBuiltin(def, signal);
+    const timer = setTimeout(done, def.len * 1000);
+    signal?.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    return;
   }
   const audio = new Audio('/sounds/' + encodeURIComponent(id));
   audio.volume = C.sfxVol;
-  if (track) currentAudio = audio;
   let finished = false;
   const end = (problem) => { if (finished) return; finished = true; clearTimeout(cap); if (problem) clog('error', 'sound', `Sound "${id}" ${problem}`); done(); };
   const cap = setTimeout(() => { clog('warn', 'sound', `Sound "${id}" was cut off after 20 seconds`); audio.pause(); }, 20000); // never let one sound hold up the queue
   audio.onended = () => end(); audio.onerror = () => end('could not be loaded (file missing or not playable)'); audio.onpause = () => end(); // pause = Skip
+  signal?.addEventListener('abort', () => { audio.pause(); end(); }, { once: true });
   audio.play().catch((err) => end(err.name === 'NotAllowedError' ? 'was blocked by the browser. Click anywhere on this page once, then try again.' : `failed to play: ${err.message}`));
 }
-function speakBrowser(text, done) {
+function speakBrowser(text, done, signal, gift) {
+  if (signal.aborted) return;
+  const voices = speechSynthesis.getVoices();
   const u = new SpeechSynthesisUtterance(text);
-  const v = speechSynthesis.getVoices().find((x) => x.name === C.voice);
+  const v = (gift && voices.find((x) => x.name === C.giftVoice)) || voices.find((x) => x.name === C.voice);
   if (v) u.voice = v;
   u.rate = C.rate; u.volume = C.vol;
   u.onend = done;
   u.onerror = (ev) => { if (!['canceled', 'interrupted'].includes(ev.error)) clog('error', 'voice', `Browser voice failed: ${ev.error}`); done(); };
+  signal.addEventListener('abort', () => speechSynthesis.cancel(), { once: true });
   speechSynthesis.speak(u);
 }
-async function speakKokoro(text, done) {
+async function speakKokoro(text, done, signal, gift) {
+  let cleanup;
   try {
     const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice: C.kokoroVoice, speed: C.rate }) });
+      signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
+      body: JSON.stringify({ text, voice: (gift && C.giftKokoroVoice) || C.kokoroVoice, speed: C.rate }) });
     if (!res.ok) throw new Error((await res.json()).error);
-    const url = URL.createObjectURL(await res.blob());
-    const audio = currentAudio = new Audio(url);
+    const blob = await res.blob();
+    if (signal.aborted) return;
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    cleanup = () => URL.revokeObjectURL(url);
     audio.volume = C.vol;
-    const end = () => { URL.revokeObjectURL(url); done(); };
+    const end = () => { cleanup(); done(); };
+    signal.addEventListener('abort', () => { audio.pause(); cleanup(); }, { once: true });
     audio.onended = end; audio.onerror = end; audio.onpause = end; // pause = Skip
     $('engineNote').textContent = '';
     await audio.play();
   } catch (err) {
+    cleanup?.();
+    if (activePlayback?.controller.signal !== signal) return;
+    useBrowserFallback = true;
     $('engineNote').textContent = `${err.message}. Using the browser voice for now.`;
     clog('error', 'voice', `Kokoro voice failed, used the browser voice instead: ${err.message}`);
-    speakBrowser(text, done);
+    speakBrowser(text, done, signal, gift);
   }
 }
-function stopSpeaking() { skipRequested = true; speechSynthesis.cancel(); currentAudio?.pause(); }
+function stopSpeaking() {
+  const playback = activePlayback;
+  activePlayback = null; // Ignore completion callbacks from the audio being canceled.
+  playback?.controller.abort();
+  document.body.classList.remove('speaking');
+  $('nowSpeaking').hidden = true;
+  pump();
+}
+function clearJoins() {
+  clearTimeout(joinTimer);
+  joinTimer = null;
+  joinBatch = [];
+}
+function clearPlayback() {
+  clearJoins();
+  queue = [];
+  stopSpeaking();
+}
 
 // ---------- turning events into speech ----------
 let joinBatch = [], joinTimer = null;
 const lastSpoke = new Map(); // per-user cooldowns for likes and joins
 function cooled(key, ms) {
   const now = Date.now();
-  if (lastSpoke.size > 5000) for (const [k, t] of lastSpoke) if (now - t > 15 * 60 * 1000) lastSpoke.delete(k); // keep the memory small on long lives
   if (now - (lastSpoke.get(key) || 0) < ms) return false;
+  lastSpoke.delete(key);
   lastSpoke.set(key, now);
+  if (lastSpoke.size > 50_000) lastSpoke.delete(lastSpoke.keys().next().value);
   return true;
 }
 // "Hello!", "hello" and "HELLO!!" count as the same message
@@ -324,8 +394,8 @@ function handleEvent(e) {
   else if (!speak && !sound) why = `"${label}" is turned off`;
   else if (nameless && !giftLike && e.kind !== 'subscribe' && C.skipDefaultNames) why = sn.reason === 'unreadable' ? 'name is in letters the voice cannot say and could not be converted' : sn.reason === 'short' ? 'name is a single letter' : 'person has no real name (like user68465466)';
   else if (e.kind === 'chat' && !clean(e.text, 120)) why = 'message has no readable text (emoji only, or empty)';
-  else if (e.kind === 'chat' && C.skipRepeatedChat && !cooled(`chat:${user}|${sameText(e.text)}`, 10 * 60 * 1000)) why = 'same message repeated by this person within 10 minutes';
-  else if (e.kind === 'join' && !cooled('join:' + user, 10 * 60 * 1000)) why = 'already welcomed in the last 10 minutes';
+  else if (e.kind === 'chat' && C.skipRepeatedChat && !cooled(`chat:${user}|${sameText(e.text)}`, HISTORY_MS)) why = 'same message repeated by this person within 5 minutes';
+  else if (e.kind === 'join' && !cooled('join:' + user, HISTORY_MS)) why = 'already welcomed in the last 5 minutes';
   else if (e.kind === 'like' && !cooled('like:' + user, 60 * 1000)) why = 'liked again within a minute';
   logEvent(e, !why, why);
   if (why) return noteSkip(why, e.user || '(no name)');
@@ -341,7 +411,7 @@ function handleEvent(e) {
   // A comment that @mentions you jumps ahead of other comments
   const rank = e.kind === 'chat' && mentionsMe(e.platform, e.text) ? RANK.mention : (RANK[e.kind] ?? RANK.chat);
   if (rank === RANK.mention) clog('info', 'rules', `Comment from ${user} mentions you, so it is read before other comments`);
-  enqueue(text, rank, sound);
+  enqueue(text, rank, sound, { platform: e.platform, kind: e.kind });
 }
 // Say once in the Log when a fancy-font name is being read as plain letters, so it is clear what happened.
 const fancySeen = new Set();
@@ -359,12 +429,14 @@ function flushJoins() {
   const who = rest > 0 ? `${shown.join(', ')} and ${rest} other${rest > 1 ? 's' : ''}`
     : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0];
   const r = settings.tiktok.rules.join;
-  enqueue(r.on ? fill(r.tpl, { user: who }) : '', RANK.join, r.sound);
+  enqueue(r.on ? fill(r.tpl, { user: who }) : '', RANK.join, r.sound, { platform: 'tiktok', kind: 'join' });
 }
 
 // ---------- UI ----------
 function logEvent(e, spoken, why) {
   const row = el('div', { className: spoken ? '' : 'muted', title: why || '' });
+  row.dataset.platform = e.platform;
+  row.dataset.at = Date.now();
   const who = e.user || 'someone';
   const detail = e.kind === 'gift' ? `sent ${e.count > 1 ? e.count + ' × ' : ''}${e.giftName}${e.to ? ' to ' + e.to : ''}`
     : e.kind === 'rush' ? `sent ${e.count} gift${e.count === 1 ? '' : 's'} (${e.total || 0} diamonds) to ${e.recipients} different people`
@@ -374,11 +446,16 @@ function logEvent(e, spoken, why) {
   const tag = { powershare: 'power share', rush: 'gift rush' }[e.kind] || e.kind;
   row.append(el('span', { className: 'k k-' + e.kind, textContent: tag }), `${who} ${detail}`);
   $('log').prepend(row);
-  while ($('log').children.length > 200) $('log').lastChild.remove();
+  trimHistory($('log'));
 }
 
 // The whole page follows the platform: its rules, test buttons, sounds and account boxes.
 let platform = 'tiktok';
+let previewOwner = crypto.randomUUID();
+const connectionOwnerKey = 'streamsay-live-owner';
+let connectionOwner = performance.getEntriesByType('navigation')[0]?.type === 'reload'
+  ? sessionStorage.getItem(connectionOwnerKey) : null;
+let liveAudioEnabled = false;
 function setPlatform(p, save = false) {
   platform = p;
   document.documentElement.dataset.platform = p;
@@ -391,13 +468,30 @@ function setPlatform(p, save = false) {
 }
 document.querySelectorAll('#platform button').forEach((b) => (b.onclick = () => setPlatform(b.dataset.p, true)));
 
-$('connect').onclick = () => { enqueue('Voice is on', RANK.system); post('/api/connect', { platform }); };
-$('disconnect').onclick = () => post('/api/disconnect');
+$('connect').onclick = () => {
+  const startedAt = Date.now();
+  previewOwner = crypto.randomUUID();
+  connectionOwner = crypto.randomUUID();
+  sessionStorage.setItem(connectionOwnerKey, connectionOwner);
+  liveAudioEnabled = false;
+  clearPlayback();
+  lastSpoke.clear();
+  post('/api/connect', { platform, owner: connectionOwner, startedAt })
+    .catch((err) => clog('error', err.message));
+};
+$('disconnect').onclick = () => {
+  previewOwner = crypto.randomUUID();
+  connectionOwner = null;
+  sessionStorage.removeItem(connectionOwnerKey);
+  liveAudioEnabled = false;
+  clearPlayback();
+  post('/api/disconnect').catch((err) => clog('error', err.message));
+};
 $('skip').onclick = stopSpeaking;
 $('mute').onclick = () => {
   muted = !muted; $('mute').textContent = muted ? 'Unmute' : 'Mute';
   clog('info', 'voice', muted ? 'Muted' : 'Unmuted');
-  if (muted) { queue = []; stopSpeaking(); pump(); }
+  if (muted) clearPlayback();
 };
 $('saveAll').onclick = async () => { await saveAccounts(); await saveSettings(); };
 
@@ -414,12 +508,12 @@ function renderRules() {
 }
 function renderSims() {
   $('sim').replaceChildren(...Object.entries(KINDS[platform]).map(([k, meta]) =>
-    el('button', { textContent: meta.sim, onclick: () => post('/api/simulate', { kind: k, platform }) })));
+    el('button', { textContent: meta.sim, onclick: () => post('/api/simulate', { kind: k, platform, owner: previewOwner }) })));
   if (platform === 'tiktok') $('sim').append(el('button', {
     textContent: 'Gift streak (Rose)', title: 'Acts like a fan tapping Rose a few times, so you can hear how long the thank-you takes',
-    onclick: () => post('/api/simulate', { kind: 'gift-streak', giftName: 'Rose' }) }), el('button', {
+    onclick: () => post('/api/simulate', { kind: 'gift-streak', giftName: 'Rose', owner: previewOwner }) }), el('button', {
     textContent: 'Gift, then comment', title: 'A fan sends a gift and a moment later a comment. You should hear the gift thanked first, then the comment',
-    onclick: () => post('/api/simulate', { kind: 'gift-chat' }) }));
+    onclick: () => post('/api/simulate', { kind: 'gift-chat', owner: previewOwner }) }));
 }
 // blocked words: a visible list you can add to and remove from
 function renderBlocked() {
@@ -440,12 +534,30 @@ function addBlocked() {
 // Off: not spoken, no sound, not listed. On: all three come back.
 function setKindOn(k, on) {
   const S = settings[platform];
-  setEnabled(S, k, on);
-  if (!on) for (const row of [...$('log').children]) if (row.querySelector('.k-' + k)) row.remove();
+  applyKindOn(platform, k, on);
+  activityChannel.postMessage({ platform, kind: k, on });
   clog('info', 'rules', `${KINDS[platform][k].label} turned ${on ? 'on' : 'off'}${on ? '' : ': it will not be spoken, played or listed'}`);
   persist();
   renderRules(); renderActivityFilter();
 }
+function applyKindOn(p, kind, on) {
+  setEnabled(settings[p], kind, on);
+  if (on) return;
+  if (p === 'tiktok' && kind === 'join') clearJoins();
+  const matches = (item) => item?.platform === p && item.kind === kind;
+  queue = queue.filter((item) => !matches(item));
+  if (matches(activePlayback?.item)) stopSpeaking();
+  else pump();
+  for (const row of [...$('log').children]) {
+    if (row.dataset.platform === p && row.querySelector('.k-' + kind)) row.remove();
+  }
+}
+const activityChannel = new BroadcastChannel('streamsay-activity');
+activityChannel.onmessage = ({ data: { platform: p, kind, on } }) => {
+  if (!KINDS[p]?.[kind]) return;
+  applyKindOn(p, kind, on);
+  if (p === platform) { renderRules(); renderActivityFilter(); }
+};
 // Show chips on the Live activity card: pressed = shown and spoken
 const hiddenCount = {}, filterButtons = {};
 function filterLabel(k) {
@@ -497,19 +609,25 @@ function voiceLabel(v) {
   return `${name[0].toUpperCase()}${name.slice(1)} (${code[0] === 'a' ? 'American' : 'British'} ${code[1] === 'f' ? 'female' : 'male'})`;
 }
 function loadVoices() {
+  const giftOptions = [opt('', 'Use default voice', !(C.engine === 'kokoro' ? C.giftKokoroVoice : C.giftVoice))];
   $('engine').value = C.engine;
   if (C.engine === 'kokoro') {
     $('voice').replaceChildren(...kokoroVoices.map((v) => opt(v, voiceLabel(v), v === C.kokoroVoice)));
-    $('engineNote').textContent = 'The first line takes a while: the voice model (about 90 MB) downloads once.';
+    giftOptions.push(...kokoroVoices.map((v) => opt(v, voiceLabel(v), v === C.giftKokoroVoice)));
+    if (!useBrowserFallback) $('engineNote').textContent = 'The first line takes a while: the voice model (about 90 MB) downloads once.';
   } else {
-    $('voice').replaceChildren(...speechSynthesis.getVoices().map((v) => opt(v.name, `${v.name} (${v.lang})`, v.name === C.voice)));
+    const voices = speechSynthesis.getVoices();
+    $('voice').replaceChildren(opt('', 'System default', !C.voice), ...voices.map((v) => opt(v.name, `${v.name} (${v.lang})`, v.name === C.voice)));
+    giftOptions.push(...voices.map((v) => opt(v.name, `${v.name} (${v.lang})`, v.name === C.giftVoice)));
     $('engineNote').textContent = '';
   }
+  $('giftVoice').replaceChildren(...giftOptions);
 }
 loadVoices(); speechSynthesis.onvoiceschanged = loadVoices;
 fetch('/api/kokoro/voices').then((r) => r.json()).then((v) => { kokoroVoices = v; loadVoices(); });
-$('engine').onchange = () => { C.engine = $('engine').value; persist(); loadVoices(); };
+$('engine').onchange = () => { C.engine = $('engine').value; useBrowserFallback = false; persist(); loadVoices(); };
 $('voice').onchange = () => { C[C.engine === 'kokoro' ? 'kokoroVoice' : 'voice'] = $('voice').value; persist(); };
+$('giftVoice').onchange = () => { C[C.engine === 'kokoro' ? 'giftKokoroVoice' : 'giftVoice'] = $('giftVoice').value; persist(); };
 for (const [id, key, out] of [['rate', 'rate', 'rateV'], ['vol', 'vol', 'volV']]) {
   $(id).value = C[key]; $(out).textContent = C[key];
   $(id).oninput = () => { C[key] = Number($(id).value); $(out).textContent = C[key]; persist(); };
@@ -590,7 +708,7 @@ function giftRow(r, i) {
     soundSelect(r.sound, (v) => { r.sound = v; persist(); }),
     el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(r.sound, undefined, false) }),
     el('label', { className: 'chk' }, speak, 'Say it aloud'), tpl,
-    el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', platform: 'tiktok', giftName: r.name || 'Rose' }) }),
+    el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', platform: 'tiktok', giftName: r.name || 'Rose', owner: previewOwner }) }),
     el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings.tiktok.giftRules.splice(i, 1); persist(); renderSounds(); } }));
 }
 function renderSounds() {
@@ -626,7 +744,7 @@ function tierRow(t, i) {
     soundSelect(t.sound, (v) => { t.sound = v; persist(); }),
     el('button', { className: 'small', textContent: 'Play', onclick: () => playSound(t.sound, undefined, false) }),
     el('label', { className: 'chk' }, speak, 'Say it aloud'), tpl,
-    el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', platform, giftName: 'Rose', total: Number(t.min) || 1 }) }),
+    el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', platform, giftName: 'Rose', total: Number(t.min) || 1, owner: previewOwner }) }),
     el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings[platform].tiers.splice(i, 1); persist(); renderTiers(); } }));
 }
 function renderTiers() {
@@ -694,6 +812,16 @@ function renderLive() {
   $('liveLine').textContent = line;
 }
 setInterval(renderLive, 1000);
+setInterval(() => {
+  pump();
+  trimLogs();
+  trimHistory($('log'));
+  const cutoff = Date.now() - HISTORY_MS;
+  for (const [key, at] of lastSpoke) {
+    if (at >= cutoff) break;
+    lastSpoke.delete(key);
+  }
+}, 1000);
 
 // ---------- navigation: Live, Messages, Sound & voice, Accounts, Log ----------
 let currentPanel = 'live', initialLogId = Infinity;
@@ -715,26 +843,43 @@ showConfig(config);
 fetch('/api/log').then((r) => r.json()).then((l) => { l.forEach(addLog); initialLogId = maxLogId; });
 
 // If the page is newer than the running server (after an update), say so instead of failing quietly.
-const NEEDS_SERVER_VERSION = 7;
+const NEEDS_SERVER_VERSION = 8;
 fetch('/api/version').then((r) => (r.ok ? r.json() : { version: 0 })).catch(() => ({ version: 0 }))
   .then((v) => { if (v.version < NEEDS_SERVER_VERSION) { $('restartBanner').hidden = false; clog('warn', 'app', 'The server is older than this page. Restart it: Ctrl+C, then npm start.'); } });
 
 const es = new EventSource('/events');
+es.onerror = () => {
+  if (liveAudioEnabled) clearPlayback();
+  liveAudioEnabled = false;
+};
 es.onmessage = (m) => {
   const d = JSON.parse(m.data);
   if (d.type === 'status') {
     $('statusMsg').textContent = d.message; $('status').className = d.state; showStatusHelp(d);
     document.body.dataset.state = d.state;
     $('pillText').textContent = d.state === 'connected' ? `Connected to ${PLATFORM_NAME[d.platform] || 'live'}` : d.state === 'connecting' ? 'Connecting...' : d.state === 'error' ? 'Problem, see Live' : 'Not connected';
+    const ownsLive = d.state === 'connected' && !!connectionOwner && d.owner === connectionOwner;
+    if (liveAudioEnabled && !ownsLive) { clearPlayback(); lastSpoke.clear(); }
+    liveAudioEnabled = ownsLive;
     const justConnected = d.state === 'connected' && live.state !== 'connected';
     if (d.state !== 'connected' || justConnected) { live.pulse = null; live.events = 0; live.lastEventAt = 0; }
     live.state = d.state; live.platform = d.platform || '';
-    if (justConnected) enqueue(`Connected to ${d.platform === 'youtube' ? 'YouTube' : 'TikTok'}. Listening now.`, RANK.system);
+    if (justConnected && ownsLive) enqueue(`Connected to ${d.platform === 'youtube' ? 'YouTube' : 'TikTok'}. Listening now.`, RANK.system);
     renderLive();
   }
   else if (d.type === 'pulse') { live.pulse = d; renderLive(); }
   else if (d.type === 'gifts') { catalog = d.gifts; refreshGiftNames(); }
   else if (d.type === 'log') addLog(d.entry);
   else if (d.type === 'logcleared') { $('syslog').replaceChildren(); logEntries.length = 0; }
-  else if (d.type === 'event') { live.events++; live.lastEventAt = Date.now(); handleEvent(d); renderLive(); }
+  else if (d.type === 'event') {
+    if (d.simulated) {
+      if (!d.owner || d.owner === previewOwner) handleEvent(d);
+      return;
+    }
+    if (d.platform !== live.platform || live.state !== 'connected') return;
+    live.events++;
+    live.lastEventAt = Date.now();
+    if (liveAudioEnabled && d.owner === connectionOwner) handleEvent(d);
+    renderLive();
+  }
 };

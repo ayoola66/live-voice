@@ -77,7 +77,7 @@ Everything below is in the free app. There is no paid tier, and nothing is cappe
 | Old lines dropped after 2 minutes instead of read late | Yes |
 | Skips nameless names (`user68465466`, emoji-only, scripts the voice cannot say) | Yes |
 | Turns fancy-font names back into plain letters | Yes |
-| Skips the same comment repeated within 10 minutes | Yes |
+| Skips the same comment repeated within 5 minutes | Yes |
 | Blocked words list | Yes |
 | Test buttons that run real events through your real settings, no live needed | Yes |
 | Separate settings for TikTok and YouTube | Yes |
@@ -203,7 +203,7 @@ Under **Messages** you set what is said for each kind of event. You can use `{us
 
 **Fancy names.** Names written in fancy fonts, like 𝓔𝓵𝓵𝓪, Ｅｌｌａ or ⓔⓛⓛⓐ, are turned back into plain letters and read as "Ella". The Log tab shows what was converted.
 
-**Skip repeated comments.** The same person sending the same comment again within 10 minutes is read once.
+**Skip repeated comments.** The same person sending the same comment again within 5 minutes is read once.
 
 **Blocked words.** A name or message containing one of your blocked words is not read. Fancy-font spellings are caught too.
 
@@ -217,12 +217,14 @@ The four numbers are in the "Shares and gift rushes" card under Messages. Put 0 
 
 ## Sound and voice
 
-- **Voice.** The default is Kokoro, a free natural voice that runs on your computer. The first spoken line is slow because it downloads the voice model once (about 90 MB). After that it works offline. If Kokoro cannot load, StreamSay uses your browser's voice and the Log tab says why. You can also pick the browser voice yourself.
+- **Voice.** The default is Kokoro, a free natural voice that runs on your computer. The first spoken line is slow because it downloads the voice model once (about 90 MB). After that it works offline. If Kokoro cannot load, StreamSay uses your browser's voice and the Log tab says why. Set **Gift voice** to give gifts and gift rushes a separate voice, or leave it on **Use default voice**.
 - **Sound effects.** Under Sound & voice you can add your own mp3, wav, ogg or m4a files (up to 10 MB each) and pick one for each kind of event. The sound plays first, then the spoken line. Five built-in sounds work without any files.
 - **Gifts with their own sound.** Add a row for one specific gift (Rose, Galaxy, Lion and so on) to give it its own sound and message. The gift list fills in as gifts arrive, and the full list loads the first time you connect to a TikTok live.
 - **Big gifts.** Add a tier such as "at least 100 diamonds" to say something special for a bigger gift. On YouTube the number is the Super Chat amount in your currency.
 - **Which one wins.** A gift with its own row always uses that row, however much it is worth (a Money Gun worth 500 gets your Money Gun message, not the "100 plus" one). A gift without a row uses the highest tier its value reaches. Anything else uses the general Gifts message.
 - **Skip** cuts off the line being said. **Mute** silences everything and clears the queue.
+- **Live activity** switches cut off the matching sound or announcement and clear matching items from the queue. **Disconnect** stops all live playback immediately.
+- **Connecting to a stream already in progress** reads up to the previous 30 seconds. Live activity and the Log show up to five minutes, capped at 5,000 rows each. When announcements arrive faster than they can be read, the speech queue prioritizes gifts and expires routine activity after 30 seconds in the queue.
 
 ## Your keys and your privacy
 
@@ -240,7 +242,7 @@ Everything is in the StreamSay folder, next to `server.js`, so it survives a ref
 | `config.json` | usernames, API keys, YouTube check interval |
 | `settings.json` | messages, sounds, blocked words, voice, theme, waiting times. TikTok and YouTube each keep their own. |
 | `sounds/` | your sound files |
-| `streamsay.log` | the same text as the Log tab |
+| `streamsay.log` | diagnostic history, including lines that have aged out of the Log tab |
 
 To move to another computer, copy `config.json` and `settings.json` across. To start clean, delete them.
 

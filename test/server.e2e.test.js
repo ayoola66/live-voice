@@ -21,13 +21,91 @@ const settings = (bursts) => ({ common: { engine: 'browser' }, tiktok: { bursts 
 const seen = (kind) => events.filter((e) => e.type === 'event' && e.kind === kind);
 async function until(fn, ms, what) { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return; await sleep(25); } assert.fail(`timed out waiting for ${what}`); }
 const reset = async (bursts) => { await putSettings(settings(bursts)); await sleep(50); events.length = 0; };
+const sawStatus = (state, owner) => events.some((e) => e.type === 'status' && e.state === state && e.owner === owner);
+const setScenario = (scenario) => fs.writeFileSync(path.join(dir, 'provider.json'), JSON.stringify(scenario));
+
+// Preloaded in the server process so the real routes, session and SSE code run against controlled provider replies.
+function mockProviders(connectorPath) {
+  const { TikTokLiveConnection, WebcastEvent, ControlEvent } = require(connectorPath);
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const dir = process.env.STREAMSAY_DATA_DIR;
+  const clock = path.join(dir, 'clock');
+  const realNow = Date.now;
+  Date.now = () => fs.existsSync(clock) ? Number(fs.readFileSync(clock, 'utf8')) : realNow();
+  const scenario = () => JSON.parse(fs.readFileSync(path.join(dir, 'provider.json'), 'utf8'));
+  const note = (step) => fs.appendFileSync(path.join(dir, 'provider-log'), step + '\n');
+  const payload = (name, createTime) => ({ common: { createTime }, user: { userId: name, nickname: name }, content: name });
+  TikTokLiveConnection.prototype.connect = async function () {
+    const { clickedAt, delay = 0, late = false } = scenario();
+    const cutoff = clickedAt - 30000;
+    note('tiktok connecting');
+    this.emit(WebcastEvent.CHAT, payload('old', String(cutoff - 1)));
+    this.emit(WebcastEvent.CHAT, payload('unknown history', '0'));
+    this.emit(WebcastEvent.CHAT, payload('at cutoff', String(cutoff)));
+    this.emit(WebcastEvent.MEMBER, payload('recent join', String(Math.ceil(cutoff / 1000))));
+    await wait(delay);
+    this._connectState = 'CONNECTED';
+    if (late) setTimeout(() => {
+      this.emit(WebcastEvent.CHAT, payload('old socket callback', String(Date.now())));
+      this.emit(WebcastEvent.STREAM_END);
+      this.emit(ControlEvent.DISCONNECTED);
+    }, 25);
+    else setTimeout(() => {
+      this.emit(WebcastEvent.SHARE, payload('pending share', String(Date.now())));
+      note('tiktok share pending');
+    }, 25);
+    return { roomId: 'test' };
+  };
+  TikTokLiveConnection.prototype.disconnect = async function () {
+    note('tiktok transport closing');
+    await wait(500);
+    this._connectState = 'DISCONNECTED';
+    this.emit(WebcastEvent.CHAT, payload('closing socket callback', String(Date.now())));
+    this.emit(ControlEvent.DISCONNECTED);
+  };
+
+  const fetchReal = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    const request = new URL(url);
+    if (request.hostname !== 'www.googleapis.com') return fetchReal(url, options);
+    const signal = options.signal;
+    const { clickedAt, delay = 0, holdPoll = false } = scenario();
+    const method = request.pathname.split('/').at(-1);
+    const json = (body) => Response.json(body);
+    if (method === 'channels' && request.searchParams.get('part') === 'statistics') return json({ items: [{ statistics: { subscriberCount: '1' } }] });
+    if (method === 'channels') {
+      note('youtube lookup');
+      await wait(delay); // Mimic an in-flight result that still resolves after cancellation.
+      if (signal.aborted) note('youtube lookup aborted');
+      return json({ items: [{ id: 'test-channel' }] });
+    }
+    if (method === 'search') return json({ items: [{ id: { videoId: 'test-video' } }] });
+    if (method === 'videos') return json({ items: [{ liveStreamingDetails: { activeLiveChatId: 'test-chat' } }] });
+    note('youtube poll');
+    if (holdPoll) {
+      await wait(350);
+      if (signal.aborted) note('youtube poll aborted');
+    }
+    const item = (text, time) => ({ snippet: { type: 'textMessageEvent', displayMessage: text, publishedAt: new Date(time).toISOString() } });
+    return json({
+      items: [item('old', clickedAt - 30001), item('at cutoff', clickedAt - 30000), item('new', clickedAt + 5)],
+      nextPageToken: 'next',
+      pollingIntervalMillis: 60_000,
+    });
+  };
+}
+const providerNoted = (step) => fs.existsSync(path.join(dir, 'provider-log')) && fs.readFileSync(path.join(dir, 'provider-log'), 'utf8').includes(step);
 
 test.before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streamsay-test-'));
+  const preload = path.join(dir, 'provider.cjs');
+  fs.writeFileSync(preload, `(${mockProviders})(${JSON.stringify(require.resolve('tiktok-live-connector'))});`);
   fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settings({ shareWaitSec: 0.4, powerShareAt: 10, giftGatherSec: 0.5, rushRecipients: 3 })));
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STREAMSAY_DATA_DIR: dir } });
+  server = spawn(process.execPath, ['--require', preload, 'server.js'], { cwd: ROOT, env: { ...process.env, PORT: String(port), STREAMSAY_DATA_DIR: dir } });
   let out = '';
   server.stdout.on('data', (d) => { out += d; }); server.stderr.on('data', (d) => { out += d; });
   await until(() => /StreamSay running/.test(out), 10000, 'the server to start');
@@ -41,18 +119,20 @@ test.before(async () => {
 test.after(() => { abort?.abort(); server?.kill(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} });
 
 test('server reports the version the page needs', async () => {
-  assert.equal((await fetch(base + '/api/version').then((r) => r.json())).version, 7);
+  assert.equal((await fetch(base + '/api/version').then((r) => r.json())).version, 8);
 });
 
 test('Share button: one share is thanked once, after the wait, as a plain share', async () => {
   await reset({ shareWaitSec: 0.4, powerShareAt: 10 });
   const t0 = Date.now();
-  await post('/api/simulate', { kind: 'share', platform: 'tiktok' });
+  await post('/api/simulate', { kind: 'share', platform: 'tiktok', owner: 'preview-tab' });
   await sleep(200);
   assert.equal(seen('share').length, 0, 'not spoken yet, still waiting');
   await until(() => seen('share').length === 1, 3000, 'the share');
   assert.ok(Date.now() - t0 >= 350, 'waited about the configured time');
   assert.equal(seen('share')[0].shares, 1);
+  assert.equal(seen('share')[0].simulated, true);
+  assert.equal(seen('share')[0].owner, 'preview-tab');
   assert.equal(seen('powershare').length, 0);
 });
 
@@ -94,7 +174,7 @@ test('raising "gift rush from" in settings takes effect straight away: 4 people 
   assert.deepEqual(seen('gift').map((g) => g.to), ['', 'Maria', 'Chidi', 'Lena']);
 });
 
-test('tapped-gift streak (Rose x3) is still thanked once, with the final count', async () => {
+test('tapped-gift streak (Rose x3) is still thanked once, with the final count', { timeout: 8000 }, async () => {
   await reset({ giftGatherSec: 0.3, rushRecipients: 3 });
   await post('/api/simulate', { kind: 'gift-streak', giftName: 'Rose' });
   await until(() => seen('gift').length >= 1, 7000, 'the streak thank-you');
@@ -120,4 +200,81 @@ test('the test server wrote its log and settings in the temporary folder, not ne
   await putSettings(settings({ shareWaitSec: 5 }));
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).tiktok.bursts.shareWaitSec, 5);
   assert.ok(dir.startsWith(os.tmpdir()) && dir !== ROOT);
+});
+
+test('TikTok filters its startup batch before grouping and publishes connected before the newest activity', async () => {
+  await reset({ shareWaitSec: 1 });
+  await post('/api/config', { tiktokUsername: 'test' });
+  const clickedAt = Date.now() - 2000;
+  setScenario({ clickedAt });
+  await post('/api/connect', { platform: 'tiktok', owner: 'tiktok-tab', startedAt: clickedAt });
+  await until(() => seen('join').length === 1 && providerNoted('tiktok share pending'), 1500, 'live TikTok events');
+  const ready = events.findIndex((e) => e.type === 'status' && e.state === 'connected' && e.owner === 'tiktok-tab');
+  assert.ok(ready >= 0 && ready < events.indexOf(seen('chat')[0]));
+  assert.deepEqual(seen('chat').map((e) => e.text), ['at cutoff']);
+  assert.equal(seen('join')[0].user, 'recent join');
+  assert.equal(seen('join')[0].owner, 'tiktok-tab');
+
+  await post('/api/disconnect');
+  await until(() => sawStatus('idle', null), 250, 'idle while the transport is still closing');
+  await sleep(1100);
+  assert.equal(seen('share').length, 0, 'pending grouped event canceled');
+  assert.deepEqual(seen('chat').map((e) => e.text), ['at cutoff']);
+});
+
+test('a stopped TikTok connect cannot publish buffered or delayed events over its YouTube replacement', async () => {
+  events.length = 0;
+  const clickedAt = Date.now();
+  setScenario({ clickedAt, delay: 250, late: true });
+  await post('/api/connect', { platform: 'tiktok', owner: 'old-tab', startedAt: clickedAt });
+  await until(() => sawStatus('connecting', 'old-tab'), 1000, 'old TikTok connecting');
+  await post('/api/disconnect');
+  await post('/api/config', { youtubeHandle: 'test', youtubeApiKey: 'fake-key' });
+  setScenario({ clickedAt });
+  await post('/api/connect', { platform: 'youtube', owner: 'new-tab', startedAt: clickedAt });
+  await until(() => seen('chat').length === 2, 1500, 'filtered first YouTube poll');
+  await sleep(850);
+  assert.ok(sawStatus('connected', 'new-tab'));
+  assert.ok(!sawStatus('connected', 'old-tab'));
+  assert.deepEqual(seen('chat').map((e) => [e.platform, e.text]), [['youtube', 'at cutoff'], ['youtube', 'new']]);
+  assert.equal(events.filter((e) => e.type === 'status').at(-1).owner, 'new-tab');
+  await post('/api/disconnect');
+});
+
+test('YouTube cancels an in-flight lookup and an in-flight chat poll when stopped', async () => {
+  events.length = 0;
+  const clickedAt = Date.now();
+  setScenario({ clickedAt, delay: 300 });
+  await post('/api/connect', { platform: 'youtube', owner: 'slow-lookup' });
+  await until(() => sawStatus('connecting', 'slow-lookup'), 1000, 'YouTube lookup');
+  await post('/api/disconnect');
+  await until(() => providerNoted('youtube lookup aborted'), 1000, 'abort on the YouTube lookup');
+  assert.ok(!sawStatus('connected', 'slow-lookup'));
+
+  setScenario({ clickedAt, holdPoll: true });
+  await post('/api/connect', { platform: 'youtube', owner: 'slow-poll' });
+  await until(() => sawStatus('connected', 'slow-poll'), 1000, 'YouTube ready to poll');
+  await post('/api/disconnect');
+  await until(() => providerNoted('youtube poll aborted'), 1000, 'abort on the YouTube chat poll');
+  assert.equal(seen('chat').length, 0);
+  assert.equal(events.filter((e) => e.type === 'pulse').length, 0);
+});
+
+test('diagnostic history expires after five minutes while the disk log keeps the entry', async () => {
+  const clock = path.join(dir, 'clock');
+  const now = Date.now();
+  const marker = 'diagnostic done five minutes ago';
+  const getLogs = () => fetch(base + '/api/log').then((res) => res.json());
+  try {
+    fs.writeFileSync(clock, String(now));
+    await post('/api/log', { level: 'info', src: 'test', msg: marker });
+    fs.writeFileSync(clock, String(now + 300_000));
+    assert.ok((await getLogs()).some((entry) => entry.msg === marker));
+
+    fs.writeFileSync(clock, String(now + 300_001));
+    assert.ok(!(await getLogs()).some((entry) => entry.msg === marker));
+    assert.ok(fs.readFileSync(path.join(dir, 'streamsay.log'), 'utf8').includes(marker));
+  } finally {
+    fs.rmSync(clock, { force: true });
+  }
 });

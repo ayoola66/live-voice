@@ -303,7 +303,7 @@
         <div class="hint" data-for="youtube" style="margin-top:12px"><b>Reading order:</b> Super Chats, then comments that @ you, then other comments, then new members and subscribers. Nothing is cut off mid-sentence.</div>
         <div class="hint" data-for="youtube">YouTube reports chat messages, Super Chats and Stickers, new members and gifted memberships. It does not report who subscribes, so Subscribers is detected from your subscriber count, without a name, and can lag by a minute or more. There are no joins, likes or shares.</div>
         <label class="setting"><span>Skip nameless people<small>Names like user68465466, emoji only, or letters the voice cannot say (such as Arabic or Chinese). Names in a fancy font, like 𝓔𝓵𝓵𝓪, are turned back into plain letters and read as Ella. Gifts from nameless people are still thanked, as "friend".</small></span><input type="checkbox" id="skipDefault"></label>
-        <label class="setting" style="margin-top:0"><span>Skip repeated comments<small>If the same person sends the same comment again within 10 minutes, it is not read the second time. "Hello" and "HELLO!!" count as the same.</small></span><input type="checkbox" id="skipRepeats"></label>
+        <label class="setting" style="margin-top:0"><span>Skip repeated comments<small>If the same person sends the same comment again within 5 minutes, it is not read the second time. "Hello" and "HELLO!!" count as the same.</small></span><input type="checkbox" id="skipRepeats"></label>
       </div>
       <div class="card" data-for="tiktok" id="burstCard">
         <h2>Shares and gift rushes</h2>
@@ -330,7 +330,8 @@
         <div class="voice-grid">
           <div><label>Voice engine</label>
             <select id="engine"><option value="browser">Browser voice (instant, robotic)</option><option value="kokoro">Kokoro (free, natural, runs on this computer)</option></select></div>
-          <div><label>Voice</label><select id="voice"></select></div>
+          <div><label for="voice">Default voice</label><select id="voice"></select></div>
+          <div><label for="giftVoice">Gift voice</label><select id="giftVoice"><option value="">Use default voice</option></select></div>
           <div class="hint full" id="engineNote"></div>
           <div><label>Speed <span id="rateV"></span></label><input type="range" id="rate" min="0.6" max="1.6" step="0.1"></div>
           <div><label>Volume <span id="volV"></span></label><input type="range" id="vol" min="0" max="1" step="0.1"></div>
@@ -402,7 +403,7 @@
         <div class="row" style="margin:10px 0">
           <div class="seg" id="logFilter" role="group" aria-label="Log filter"><button data-f="all" class="on">Everything</button><button data-f="problems">Problems only</button></div>
           <button class="small" id="logCopy">Copy log</button><button class="small" id="logClear">Clear</button>
-          <span class="hint" id="logNote" style="margin:0">Also saved in streamsay.log next to server.js.</span>
+          <span class="hint" id="logNote" style="margin:0">Shows up to five minutes. More history is saved in streamsay.log.</span>
         </div>
         <div id="syslog"></div>
       </div>

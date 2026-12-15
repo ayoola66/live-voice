@@ -309,8 +309,12 @@
         <h2>Idle reminder</h2>
         <label class="setting"><span>Remind viewers to tap or share<small>Each tap or share restarts the timer, even when its announcement is off. If activity stays quiet, the message repeats at your chosen interval.</small></span><input type="checkbox" id="reminderOn"></label>
         <label class="setting"><span>Quiet time in minutes<small>Choose from 2 to 60 minutes.</small></span><select id="reminderMinutes" style="width:90px"></select></label>
-        <label for="reminderMessage">What StreamSay says</label>
-        <input id="reminderMessage" type="text" maxlength="300" placeholder="Type a message to enable reminders" style="margin-top:6px">
+        <div class="row">
+          <label for="reminderMessage">What StreamSay says</label>
+          <span class="hint" id="reminderCount" style="margin:0 0 0 auto"></span>
+          <button class="small" id="reminderPreview" type="button">Preview</button>
+        </div>
+        <input id="reminderMessage" type="text" maxlength="140" aria-describedby="reminderCount reminderStatus" placeholder="Type your reminder, then click Preview to hear it" style="margin-top:6px">
         <div class="hint" id="reminderStatus" role="status"></div>
       </div>
       <div class="card" data-for="tiktok" id="burstCard">

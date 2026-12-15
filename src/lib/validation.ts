@@ -8,7 +8,7 @@ function rule(r: unknown) {
   return record(r) && fields(r, ['name', 'tpl', 'sound'], 'string') &&
     fields(r, ['on', 'speak'], 'boolean') && (r.min === undefined || Number.isFinite(Number(r.min)));
 }
-export function validSettings(s: unknown) {
+export function validSettings(s: unknown, reminderLimit = 140) {
   if (!record(s) || (s.schemaVersion !== undefined && s.schemaVersion !== 1)) return false;
   const c = s.common === undefined ? {} : s.common;
   if (!record(c) || !fields(c, ['theme', 'voice', 'giftVoice', 'kokoroVoice', 'giftKokoroVoice'], 'string') ||
@@ -26,9 +26,9 @@ export function validSettings(s: unknown) {
     for (const rows of [p.giftRules, p.tiers]) if (rows !== undefined && (!Array.isArray(rows) || !rows.every(rule))) return false;
     if (p.bursts !== undefined && (!record(p.bursts) || !Object.values(p.bursts).every(v => Number.isFinite(Number(v))))) return false;
     const r = p.reminder;
-    if (r !== undefined && (!record(r) || typeof r.enabled !== 'boolean' ||
+    if (r !== undefined && (p !== s.tiktok || !record(r) || typeof r.enabled !== 'boolean' ||
       typeof r.minutes !== 'number' || !Number.isInteger(r.minutes) || r.minutes < 2 || r.minutes > 60 ||
-      typeof r.message !== 'string' || r.message.length > 300)) return false;
+      typeof r.message !== 'string' || r.message.length > reminderLimit)) return false;
   }
   return true;
 }

@@ -19,7 +19,7 @@ export interface Config {
 
 interface Settings {
   common?: { engine?: string };
-  tiktok?: { bursts?: Record<string, number> };
+  tiktok?: { bursts?: Record<string, number>; reminder?: { message: string } };
 }
 
 export type Storage = ReturnType<typeof registerStorage>;
@@ -80,7 +80,9 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
 
   // ---- Settings (what to say, sounds, voice, per platform): saved on disk, not only in the browser ----
   const SETTINGS_PATH = path.join(DATA_DIR, 'settings.json');
-  const preferences = protectedFile(SETTINGS_PATH, validSettings, log);
+  // Long reminders saved before the limit changed must not invalidate all preferences.
+  const readableSettings = (value: unknown) => validSettings(value, 300);
+  const preferences = protectedFile(SETTINGS_PATH, readableSettings, log);
   const revisionOf = (settings: Settings | null) => createHash('sha256').update(JSON.stringify(settings)).digest('hex');
   function readSettings(): Settings | null {
     let raw: string;
@@ -90,7 +92,7 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
       throw err;
     }
     const settings = JSON.parse(raw);
-    if (!validSettings(settings)) throw new Error('Invalid or unsupported settings.json');
+    if (!readableSettings(settings)) throw new Error('Invalid or unsupported settings.json');
     return settings;
   }
   // Background tasks can use defaults, but never return these as editable settings.
@@ -168,12 +170,16 @@ export function registerStorage(app: Express, DATA_DIR: string, testMode: boolea
     }
   });
   app.put('/api/settings', (req, res) => {
-    if (!validSettings(req.body)) return res.status(400).json({ error: 'Invalid or unsupported settings.' });
+    if (!readableSettings(req.body)) return res.status(400).json({ error: 'Invalid or unsupported settings.' });
     const expected = req.get('X-Settings-Revision');
     if (!expected) return res.status(428).json({ error: 'Reload StreamSay before saving.' });
     try {
       // No await between compare and rename. A second tab cannot interleave a write.
-      if (expected !== revisionOf(readSettings())) return res.status(409).json({ error: 'Settings changed elsewhere. Reload before editing.' });
+      const current = readSettings();
+      if (expected !== revisionOf(current)) return res.status(409).json({ error: 'Settings changed elsewhere. Reload before editing.' });
+      if (!validSettings(req.body) && req.body.tiktok?.reminder?.message !== current?.tiktok?.reminder?.message) {
+        return res.status(400).json({ error: 'Use at most 140 characters for your reminder.' });
+      }
       preferences.write(req.body);
       burstCache.at = 0;
       res.set('X-Settings-Revision', revisionOf(req.body)).json({ ok: true, at: Date.now() });

@@ -194,7 +194,7 @@ The free YouTube quota is 10,000 units a day and it resets at midnight Pacific t
 
 ## Messages
 
-**Idle reminder (TikTok).** Turn on **Remind viewers to tap or share**, choose 2 to 60 minutes and type the words you want StreamSay to say. It starts switched off with a five-minute interval. For example, try “Enjoying the live? Tap the screen and share it with a friend!”
+**Idle reminder (TikTok).** Turn on **Remind viewers to tap or share**, choose 2 to 60 minutes and type up to 140 characters. Click **Preview** to hear your message even before connecting. Editing restarts the timer without speaking. It starts switched off with a five-minute interval. For example, try “Enjoying the live? Tap the screen and share it with a friend!”
 
 Each tap or share restarts the timer, even if you have turned off announcements for likes or shares. Comments and gifts leave the timer running. After a full quiet interval, StreamSay waits for a gap in its playback and reads your message. It repeats after each further quiet interval. Only the tab connected to the live speaks. Muting pauses reminders, unmuting starts a fresh interval and disconnecting stops them.
 

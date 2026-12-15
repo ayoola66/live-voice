@@ -170,6 +170,19 @@ async function run() {
     [...(control('#reminderMinutes') as HTMLSelectElement).options].every((option, i) => +option.value === i + 2) &&
     document.querySelectorAll('#reminderMinutes option').length === 59);
   setReminder('#reminderMinutes', '2', 'change');
+  const previewReminder = control('#reminderPreview') as HTMLButtonElement;
+  const beforeTyping = voices;
+  setReminder('#reminderMessage', 'a'.repeat(141), 'input');
+  check('Overlong autofill stops at the reminder limit', (control('#reminderMessage') as HTMLInputElement).value.length === 140 &&
+    control('#reminderCount').textContent === '140/140');
+  setReminder('#reminderMessage', 'kilode, Key-Low-Day', 'input');
+  check('Reminder typing stays silent and counts characters', voices === beforeTyping &&
+    (control('#reminderMessage') as HTMLInputElement).maxLength === 140 &&
+    control('#reminderCount').textContent === '19/140');
+  previewReminder.click();
+  check('Preview speaks both spellings offline', voices === beforeTyping + 1 &&
+    control('#nowSpeaking').textContent!.includes('kilode, Key-Low-Day') && !reminders.size);
+  clickControl('#skip');
   setReminder('#reminderMessage', 'Please tap the screen!', 'input');
   clickControl('#reminderOn');
   check('No reminders offline', !reminders.size);
@@ -201,11 +214,13 @@ async function run() {
   check('Continued inactivity speaks exactly once more', voices === beforeRepeat + 1 && reminders.size === 1);
   clickControl('#mute');
   check('Mute clears the reminder and timer', !reminders.size && idle());
+  check('Muted reminders cannot preview', previewReminder.disabled);
   clickControl('#mute');
   setReminder('#reminderMinutes', '60', 'change');
   check('Interval changes take effect live', reminders.get(pending())?.ms === 3600000);
   setReminder('#reminderMessage', '   ', 'input');
   check('Blank reminder messages stay silent', !reminders.size);
+  check('Empty reminder cannot preview', previewReminder.disabled);
   setReminder('#reminderMessage', 'Tap and share!', 'input');
   check('Restoring the message restarts timing', reminders.size === 1);
   send({...connected, owner:'other'});

@@ -449,7 +449,27 @@ test('idle reminders accept only whole minutes from 2 to 60 and bounded text', (
     validSettings({ tiktok: { reminder: { enabled: true, minutes, message } } });
   for (const n of [2, 5, 6, 60]) assert.equal(valid(n), true);
   for (const n of [1, 2.5, 61, '5', null]) assert.equal(valid(n), false);
-  assert.equal(valid(2, 'x'.repeat(301)), false);
+  assert.equal(valid(2, 'x'.repeat(140)), true);
+  assert.equal(valid(2, 'x'.repeat(141)), false);
+});
+
+test('older long reminders stay readable, but new messages stop at 140 characters', async () => {
+  const file = path.join(dir, 'settings.json');
+  const previous = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  const reminder = { enabled: true, minutes: 2, message: 'a'.repeat(200) };
+  try {
+    fs.writeFileSync(file, JSON.stringify({tiktok:{reminder}}));
+    const saved = await readSettings();
+    assert.equal((await saved.json()).tiktok.reminder.message, reminder.message);
+    const token = saved.headers.get('X-Settings-Revision');
+    reminder.message = 'b'.repeat(141);
+    assert.equal((await sendSettings({tiktok:{reminder}}, token)).status, 400);
+    reminder.message = 'b'.repeat(140);
+    assert.equal((await sendSettings({tiktok:{reminder}}, token)).status, 200);
+  } finally {
+    if (previous) fs.writeFileSync(file, previous);
+    else fs.rmSync(file, {force:true});
+  }
 });
 
 test('invalid settings and unknown platform cannot overwrite local preferences', async () => {

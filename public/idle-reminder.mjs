@@ -3,6 +3,9 @@ export function bindIdleReminder({ rule, persist, listening, muted, idle, speak 
     const enabled = input('reminderOn');
     const minutes = select('reminderMinutes');
     const message = input('reminderMessage');
+    const preview = $('reminderPreview');
+    const count = $('reminderCount');
+    const playable = () => message.value.length <= message.maxLength && !!message.value.trim();
     const status = $('reminderStatus');
     enabled.checked = rule.enabled;
     for (let i = 2; i <= 60; i++)
@@ -11,7 +14,7 @@ export function bindIdleReminder({ rule, persist, listening, muted, idle, speak 
     message.value = rule.message;
     let timer;
     function active() {
-        return rule.enabled && rule.message.trim() && listening() && !muted();
+        return rule.enabled && playable() && listening() && !muted();
     }
     function due() {
         timer = undefined;
@@ -33,16 +36,28 @@ export function bindIdleReminder({ rule, persist, listening, muted, idle, speak 
     }
     function sync() {
         restart();
-        status.textContent = !rule.enabled ? 'Reminders are off.'
-            : !rule.message.trim() ? 'Enter a message to start the timer.'
-                : !listening() ? 'Starts when this tab connects to a TikTok live.'
-                    : muted() ? 'Paused while muted.'
-                        : 'Listening for taps and shares. StreamSay waits for a gap in playback.';
+        count.textContent = message.value.length + '/' + message.maxLength;
+        preview.disabled = !playable() || muted();
+        status.textContent = message.value.length > message.maxLength ? 'Shorten this saved reminder to 140 characters to use it.'
+            : muted() ? 'Unmute StreamSay to hear reminders and previews.'
+                : !rule.enabled ? 'Automatic reminders are off. You can still preview your message.'
+                    : !rule.message.trim() ? 'Enter a message to start the timer.'
+                        : !listening() ? 'Starts when this tab connects to a TikTok live.'
+                            : 'Listening for taps and shares. StreamSay waits for a gap in playback.';
     }
+    preview.onclick = () => {
+        if (playable() && !muted())
+            speak(message.value.trim());
+    };
     function update() {
         rule.enabled = enabled.checked;
         rule.minutes = Number(minutes.value);
-        rule.message = message.value;
+        // Autofill can bypass maxlength. Keep older, longer saved text editable.
+        if (message.value.length > message.maxLength && rule.message.length <= message.maxLength) {
+            message.value = message.value.slice(0, message.maxLength).replace(/[\uD800-\uDBFF]$/, '');
+        }
+        if (message.value.length <= message.maxLength)
+            rule.message = message.value;
         sync();
         persist();
     }

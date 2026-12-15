@@ -150,7 +150,10 @@ test.before(async () => {
 test.after(() => { abort?.abort(); server?.kill(); try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} });
 
 test('server reports the version the page needs', async () => {
-  assert.equal((await fetch(base + '/api/version').then((r) => r.json())).version, 10);
+  const {version,appVersion} = await fetch(base + '/api/version').then(r => r.json());
+  assert.equal(version, 10);
+  assert.equal(appVersion, require('../package.json').version);
+  assert.equal(appVersion, require('../package-lock.json').packages[''].version);
 });
 
 test('blank key fields and unrelated changes retain the local Euler key without returning it', async () => {

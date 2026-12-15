@@ -303,7 +303,17 @@ setPlatform(await loadAccounts(platform));
 // If the page is newer than the running server (after an update), say so instead of failing quietly.
 const NEEDS_SERVER_VERSION = 10;
 fetch('/api/version').then((r) => (r.ok ? r.json() : { version: 0 })).catch(() => ({ version: 0 }))
-  .then((v) => { if (v.version < NEEDS_SERVER_VERSION) { $('restartBanner').hidden = false; clog('warn', 'app', 'The server is older than this page. Restart it: Ctrl+C, then npm start.'); } });
+  .then((v) => {
+    if (v.version < NEEDS_SERVER_VERSION || !v.appVersion) {
+      $('restartBanner').hidden = false;
+      clog('warn', 'app', 'The server is older than this page. Restart StreamSay.');
+    }
+    if (!v.appVersion) return;
+    for (const credit of document.querySelectorAll('.credit')) {
+      credit.querySelector('.app-version')!.textContent = 'V' + v.appVersion;
+      credit.setAttribute('aria-label', 'Made by coachAOG with love, version ' + v.appVersion);
+    }
+  });
 
 function lockPlatform(active: Platform | null) {
   for (const button of document.querySelectorAll<HTMLButtonElement>('#platform button')) {

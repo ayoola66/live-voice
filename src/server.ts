@@ -88,7 +88,8 @@ app.get('/events', (req, res) => {
 });
 // The page checks this number. Raise it (here and in app.js) whenever the page starts needing newer server code.
 const SERVER_VERSION = 10;
-app.get('/api/version', (req, res) => res.json({ version: SERVER_VERSION }));
+const appVersion: string = require('./package.json').version;
+app.get('/api/version', (req, res) => res.json({ version: SERVER_VERSION, appVersion }));
 
 registerSessions(app, storage, emit, push, log, setStatus);
 registerSimulation(app, storage, emit, log);

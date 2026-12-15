@@ -84,7 +84,8 @@ app.get('/events', (req, res) => {
 });
 // The page checks this number. Raise it (here and in app.js) whenever the page starts needing newer server code.
 const SERVER_VERSION = 10;
-app.get('/api/version', (req, res) => res.json({ version: SERVER_VERSION }));
+const appVersion = require('./package.json').version;
+app.get('/api/version', (req, res) => res.json({ version: SERVER_VERSION, appVersion }));
 (0, sessions_1.registerSessions)(app, storage, emit, push, log, setStatus);
 (0, simulate_1.registerSimulation)(app, storage, emit, log);
 // ---- Sound effects: your own audio files, kept in the sounds/ folder ----

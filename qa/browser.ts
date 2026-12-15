@@ -13,7 +13,7 @@ const server = Bun.serve({
       const report = await req.text();
       console.log(report);
       const ok = report.endsWith('All checks passed') && !report.includes('FAIL') &&
-        (report.match(/^PASS /gm)?.length ?? 0) >= 21;
+        (report.match(/^PASS /gm)?.length ?? 0) >= 22;
       setTimeout(() => process.exit(ok ? 0 : 1), 100);
       return new Response(null,{status:204});
     }
@@ -31,7 +31,7 @@ const server = Bun.serve({
     if (path === '/api/settings') return Response.json(req.method === 'GET' ? { common: { engine: 'browser' } } : { ok: true },
       { headers: { 'X-Settings-Revision': 'test1' } });
     if (path === '/api/config') return Response.json({ platform: 'tiktok', tiktokUsername: 'Test', youtubeHandle: '', youtubePollSeconds: 8 }, { headers: { 'X-Config-Revision': 'qa-current' } });
-    if (path === '/api/version') return Response.json({ version: 10 });
+    if (path === '/api/version') return Response.json({ version: 10, appVersion: (await Bun.file(import.meta.dir + '/../package.json').json()).version });
     if (path === '/api/gifts') return Response.json({}); // invalid cache from an older server
     if (path.startsWith('/api/')) return Response.json([]);
     return new Response(null, { status: 404 });

@@ -126,6 +126,10 @@ async function run() {
   check('Active stream locks the platform selector', document.querySelector<HTMLButtonElement>('[data-p="youtube"]')!.disabled);
   stream.onerror!(new Event('error'));
   check('Stream loss displays reconnecting', /Reconnecting/.test(control('#pillText').textContent!));
+  const { appVersion } = await fetch('/api/version').then(r => r.json());
+  const labels = document.querySelectorAll('.credit .heart + .app-version');
+  check('Both credits show the package version after the heart', labels.length === 2 &&
+    Array.from(labels).every(label => label.textContent === 'V' + appVersion));
   // Exercise failed reads independently of the already-loaded preferences.
   let writes = 0;
   window.fetch = async (url, init) => {

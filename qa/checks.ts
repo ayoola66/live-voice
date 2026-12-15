@@ -103,6 +103,31 @@ async function run() {
   clickControl('#disconnect');
   send({type: 'gifts', gifts: [null, {name: 2}, {name:'ValidGift'}]});
   check('Mixed catalogue keeps valid options', !!document.querySelector('#giftNames option[value="ValidGift"]'));
+  const suggested = (name: string) => !!document.querySelector(`#giftNames option[value="${name}"]`);
+  const setLastGift = (value: string) => {
+    const field = control('#giftRules > :last-child input[list]') as HTMLInputElement;
+    field.value = value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  clickControl('#addGift');
+  setLastGift('Rose');
+  clickControl('#addGift');
+  setLastGift(' validgift ');
+  clickControl('#addGift');
+  check('Third gift picker omits both assigned names', !suggested('Rose') && !suggested('ValidGift') && suggested('Lion'));
+  send({type: 'gifts', gifts: [{name:'Rose'}, {name:'ValidGift'}]});
+  check('Catalogue refresh keeps assigned gifts hidden', !suggested('Rose') && !suggested('ValidGift'));
+  setLastGift('FirstGift');
+  check('Previously received gift disappears when assigned', !suggested('FirstGift'));
+  setLastGift('Lion');
+  check('Renaming restores the previous suggestion', suggested('FirstGift') && !suggested('Lion'));
+  setLastGift('');
+  check('Clearing restores the suggestion', suggested('Lion'));
+  const removeGift = () => clickControl('#giftRules > :first-child button:last-child');
+  removeGift();
+  check('Removing a row restores only its gift', suggested('Rose') && !suggested('ValidGift'));
+  removeGift();
+  removeGift();
   for (let i = 0; i < 10000; i++) {
     send({type: 'event', simulated: true, platform: 'tiktok', kind: 'follow', user: 'Guest' + i});
   }

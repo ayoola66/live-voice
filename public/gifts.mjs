@@ -5,14 +5,14 @@
 //
 // S is a platform's settings: { tiers: [{ min, sound, speak, tpl }], giftRules: [{ name, sound, speak, tpl }] }.
 // `total` is the value of the whole gift or tap streak (diamonds on TikTok, the amount on YouTube).
-const key = (s) => String(s ?? '').trim().toLowerCase();
+export const giftKey = (s) => String(s ?? '').trim().toLowerCase();
 export function reachedTier(S, total) {
     const t = Number(total) || 0;
     return [...(S.tiers || [])].filter((x) => Number(x.min) > 0 && t >= Number(x.min)).sort((a, b) => Number(b.min) - Number(a.min))[0] || null;
 }
 export function ownRow(S, giftName) {
-    const k = key(giftName);
-    return k ? (S.giftRules || []).find((r) => key(r.name) === k) || null : null;
+    const k = giftKey(giftName);
+    return k ? (S.giftRules || []).find((r) => giftKey(r.name) === k) || null : null;
 }
 // kind: 'gift' (a single gift or streak) or 'rush' (gifts to several people at once, which has no single gift name to match)
 // Returns { row, tier, reached, pick }: `pick` is what to use (row, else tier, else null = use the general Gifts rule);

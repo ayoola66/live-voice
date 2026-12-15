@@ -12,7 +12,7 @@ interface GiftSettings {
 // S is a platform's settings: { tiers: [{ min, sound, speak, tpl }], giftRules: [{ name, sound, speak, tpl }] }.
 // `total` is the value of the whole gift or tap streak (diamonds on TikTok, the amount on YouTube).
 
-const key = (s: unknown) => String(s ?? '').trim().toLowerCase();
+export const giftKey = (s: unknown) => String(s ?? '').trim().toLowerCase();
 
 export function reachedTier(S: GiftSettings, total: number) {
   const t = Number(total) || 0;
@@ -20,8 +20,8 @@ export function reachedTier(S: GiftSettings, total: number) {
 }
 
 export function ownRow(S: GiftSettings, giftName?: string) {
-  const k = key(giftName);
-  return k ? (S.giftRules || []).find((r) => key(r.name) === k) || null : null;
+  const k = giftKey(giftName);
+  return k ? (S.giftRules || []).find((r) => giftKey(r.name) === k) || null : null;
 }
 
 // kind: 'gift' (a single gift or streak) or 'rush' (gifts to several people at once, which has no single gift name to match)

@@ -3,6 +3,7 @@ import { KINDS, type GiftRule, type GiftTier, type buildSettings } from './setti
 import { BUILTIN, RANK, type createPlayback } from './playback.mjs';
 import { $, el, input, select } from './dom.mjs';
 import { clog, post } from './requests.mjs';
+import { giftKey } from './gifts.mjs';
 
 interface Options {
   settings: ReturnType<typeof buildSettings>;
@@ -53,9 +54,19 @@ export function bindAudioControls({ settings, playback, persist, getPlatform, pr
   let library: string[] = [];   // your files in the sounds folder
   let catalog: CatalogItem[] = [];   // full TikTok gift list, cached by the server after a TikTok connect
 
+  const giftOptions = new Map<string, HTMLOptionElement>();
+  function showAvailableGifts() {
+    const used = new Set(settings.tiktok.giftRules.map(r => giftKey(r.name)));
+    $('giftNames').replaceChildren(...[...giftOptions].filter(([key]) => !used.has(key)).map(([, option]) => option));
+  }
   function refreshGiftNames() {
-    const names = new Set([...COMMON_GIFTS, ...catalog.map((g) => g.name), ...settings.tiktok.seenGifts]);
-    $('giftNames').replaceChildren(...[...names].sort((a, b) => a.localeCompare(b)).map((n) => el('option', { value: n })));
+    const names = [...COMMON_GIFTS, ...catalog.map((g) => g.name), ...settings.tiktok.seenGifts];
+    giftOptions.clear();
+    for (const name of names.filter(n => typeof n === 'string').sort((a, b) => a.localeCompare(b))) {
+      const key = giftKey(name);
+      if (key && !giftOptions.has(key)) giftOptions.set(key, el('option', { value: name.trim() }));
+    }
+    showAvailableGifts();
     $('giftNote').textContent = catalog.length ? `${catalog.length} TikTok gifts loaded. Click the Gift name box to pick one.`
       : 'Gifts people send you appear in the Gift name box as you receive them. You can also type any gift name.';
   }
@@ -77,7 +88,13 @@ export function bindAudioControls({ settings, playback, persist, getPlatform, pr
   function giftRow(r: GiftRule, i: number) {
     const name = el('input', { type: 'text', value: r.name, placeholder: 'Gift name, e.g. Rose' });
     name.setAttribute('list', 'giftNames');
-    name.oninput = () => { r.name = name.value; persist(); };
+    name.oninput = () => {
+      const previous = giftKey(r.name);
+      r.name = name.value;
+      const next = giftKey(r.name);
+      if (previous !== next && (giftOptions.has(previous) || giftOptions.has(next))) showAvailableGifts();
+      persist();
+    };
     const speak = el('input', { type: 'checkbox', checked: r.speak });
     speak.onchange = () => { r.speak = speak.checked; persist(); };
     const tpl = el('input', { type: 'text', value: r.tpl || '', placeholder: 'Message (optional)' });
@@ -87,7 +104,7 @@ export function bindAudioControls({ settings, playback, persist, getPlatform, pr
       el('button', { className: 'small', textContent: 'Play', onclick: () => enqueue('', RANK.system, r.sound) }),
       el('label', { className: 'chk' }, speak, 'Say it aloud'), tpl,
       el('button', { className: 'small', textContent: 'Test', onclick: () => post('/api/simulate', { kind: 'gift', platform: 'tiktok', giftName: r.name || 'Rose', owner: previewOwner() }) }),
-      el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings.tiktok.giftRules.splice(i, 1); persist(); renderSounds(); } }));
+      el('button', { className: 'small', textContent: 'Remove', onclick: () => { settings.tiktok.giftRules.splice(i, 1); showAvailableGifts(); persist(); renderSounds(); } }));
   }
   function renderSounds() {
     $('soundLib').replaceChildren(...library.map((f) => el('div', { className: 'item' },

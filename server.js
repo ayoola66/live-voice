@@ -444,7 +444,7 @@ const localLimit = (limit) => rateLimit({
   windowMs: 60_000, limit, standardHeaders: 'draft-7', legacyHeaders: false,
   message: { error: 'Too many requests. Wait a minute and retry.' },
 });
-app.use('/api/sounds', localLimit(120));
+const soundLimit = rateLimit({ windowMs: 60_000, limit: 120, legacyHeaders: false, message: { error: 'Too many sound requests. Wait a minute and retry.' } });
 app.use('/api/tts', localLimit(180));
 app.use('/api/simulate', localLimit(120));
 app.use('/api/connect', localLimit(30));
@@ -541,9 +541,9 @@ fs.mkdirSync(SOUND_DIR, { recursive: true });
 const SOUND_FILE = /^[^.].*\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i;
 const safeSoundName = (n) => path.basename(String(n || '')).replace(/[^\w.\- ()]/g, '_');
 app.use('/sounds', express.static(SOUND_DIR));
-app.get('/api/sounds', (req, res) => res.json(fs.readdirSync(SOUND_DIR).filter((f) => SOUND_FILE.test(f)).sort()));
+app.get('/api/sounds', soundLimit, (req, res) => res.json(fs.readdirSync(SOUND_DIR).filter((f) => SOUND_FILE.test(f)).sort()));
 app.get('/api/gifts', (req, res) => res.json(loadGiftCatalog()));
-app.post('/api/sounds', express.raw({ type: () => true, limit: '10mb' }), (req, res) => {
+app.post('/api/sounds', soundLimit, express.raw({ type: () => true, limit: '10mb' }), (req, res) => {
   const name = safeSoundName(req.query.name);
   if (!SOUND_FILE.test(name)) return res.status(400).json({ error: 'Use an mp3, wav, ogg, m4a, aac, flac or webm file.' });
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'The file was empty.' });
@@ -553,7 +553,7 @@ app.post('/api/sounds', express.raw({ type: () => true, limit: '10mb' }), (req, 
   fs.writeFileSync(path.join(SOUND_DIR, finalName), req.body);
   res.json({ name: finalName });
 });
-app.delete('/api/sounds/:name', (req, res) => {
+app.delete('/api/sounds/:name', soundLimit, (req, res) => {
   const file = path.join(SOUND_DIR, safeSoundName(req.params.name));
   if (SOUND_FILE.test(path.basename(file)) && fs.existsSync(file)) fs.unlinkSync(file);
   res.json({ ok: true });

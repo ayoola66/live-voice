@@ -6,7 +6,7 @@ StreamSay runs on the local computer. Keep config.json, settings.json, logs and 
 
 ## Checks
 
-The workflow runs tests and checks dependency integrity on updates to main and on proposed changes. It reports existing high-severity advisories in the optional Kokoro dependency tree (tar 7.5.24 and sharp 0.34.5). The exact advisory IDs are listed in the quality check. New high and all critical findings fail that job. A successful job does not mean the application is free of known issues.
+The workflow runs tests and checks dependency integrity on updates to main and on proposed changes. High and critical advisories fail the quality check. Lower severity findings appear as warnings. A successful job does not mean the application is free of known issues.
 
 ## Reporting
 

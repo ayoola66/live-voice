@@ -30,8 +30,9 @@ if "%NODE_OK%"=="0" (
   pause
   exit /b 1
 )
-if not exist node_modules\express-rate-limit\package.json (
-  echo First run: installing what StreamSay needs ^(about a minute^)...
+node lib\check-install.js
+if errorlevel 1 (
+  echo Installing what StreamSay needs ^(about a minute^)...
   call npm ci
   if errorlevel 1 ( echo The install failed. Check your internet connection and try again. & pause & exit /b 1 )
 )

@@ -29,8 +29,8 @@ if lsof -ti:$PORT -sTCP:LISTEN >/dev/null 2>&1; then
   [ -z "$STREAMSAY_NO_BROWSER" ] && open "http://localhost:$PORT"
   exit 0
 fi
-if [ ! -f node_modules/express-rate-limit/package.json ]; then
-  echo "First run: installing what StreamSay needs (about a minute)..."
+if ! node lib/check-install.js; then
+  echo "Installing what StreamSay needs (about a minute)..."
   npm ci || { echo "The install failed. Check your internet connection and try again."; pause; exit 1; }
 fi
 [ -z "$STREAMSAY_NO_BROWSER" ] && (sleep 2; open "http://localhost:$PORT") &

@@ -104,7 +104,7 @@ StreamSay does one job: it reads your live out loud. It has no on-screen overlay
 ## What you need
 
 - A Mac or a Windows computer. Phones and tablets cannot run StreamSay.
-- Node.js 20 or newer. It is free (instructions below).
+- Node.js 20 or newer. For the optional Kokoro voice, use Node 20.9 or newer. We recommend the current LTS version.
 - Chrome or Edge. The voice and the sounds play inside the page, so this page has to stay open.
 - An internet connection.
 - A TikTok account that goes live, or a YouTube channel that goes live.
@@ -249,7 +249,7 @@ To move to another computer, copy `config.json` and `settings.json` across. To s
 
 ## Updating
 
-Download the new ZIP or run `git pull`, then run `npm ci` once in the folder. The double-click files only install the first time, so skipping that step can leave new parts missing. Then start StreamSay again. Keep your own `config.json` and `settings.json` if you replaced the folder.
+Download the new ZIP or run `git pull`, then start StreamSay again. The double-click files check the installed libraries and refresh outdated versions from the lockfile. This may download the voice model again. Keep your own `config.json` and `settings.json` if you replaced the folder.
 
 ## Problems
 

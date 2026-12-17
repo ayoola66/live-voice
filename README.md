@@ -41,9 +41,9 @@ StreamSay is free. If it helps your lives, a tip keeps it working when TikTok ch
 
 ## Free setup training
 
-Want a hand getting set up? I run free StreamSay setup training sessions. Register here and I will email you the joining link, the setup checklist and the replay afterwards: https://forms.gle/1iZZczjaqCp4QK1YA
+Free setup training — Thursday 7 January 2027, 8pm UK time (3pm ET / 12pm PT). Join StreamSay Starters free on Whop (email account, no card) and register inside: https://whop.com/coachaog/streamsay-starters-free-community — the joining link, setup checklist and replay are shared inside Whop.
 
-StreamSay itself stays free and needs no registration — the form is only for the training.
+StreamSay itself stays free and needs no registration — Whop signup is only for the training, help and community.
 
 ## What you get
 

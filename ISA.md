@@ -1,6 +1,6 @@
 ---
-phase: complete
-progress: 6/6
+phase: climbing
+progress: 11/12
 principal_stated_goal: "I turn off certain activity, yet I can still hear all the voice. The one that shocked me the most was I actually disconnect. I clicked on disconnect. The disconnect notification tell me that it has been disconnected, but yet it's still working. And then when I join, it doesn't work in real time."
 ---
 
@@ -56,3 +56,19 @@ Connection lifecycle, cancelable playback, and optional gift voice.
 ## Decisions
 
 Activity and diagnostics retain up to five minutes and 5,000 rows. Speech holds up to 120 announcements and expires routine items after 30 seconds to keep pace with the live. Gifts retain priority and expire after five minutes.
+
+## TikTok burst acknowledgements
+
+- [x] Group nearby smaller gifts into one thank-you with up to four distinct names, prioritizing larger contributors. Probe a timed gift replay.
+- [x] Give gifts at or above the individual cutoff priority, preserve named gift messages, and give gifts of 2,000 diamonds or more a value-based fallback. Probe a mixed burst.
+- [x] Keep one acknowledgement for a sender gifting across the room. Probe a recipient rush.
+- [x] Anti: Muting, disabling gifts, and disconnecting must not allow a held gift to speak later. Probe cancellation and playback pressure.
+
+The mixed-burst regression covers name selection, priority, gift-specific wording, the diamond fallback, and canceling a held window. The slow-voice regression covers replacement under backlog. Chrome displayed all four acknowledgement paths with replayed TikTok events on an isolated server.
+
+## Individual gift cutoff
+
+- [ ] Sound & voice lets TikTok creators choose 100, 200, or 500 diamonds and remembers the choice after reload.
+- [x] Anti: Older settings or an unsupported cutoff must not change the 500-diamond default. Probe default, saved, and exact-boundary values.
+
+The build and 149 tests passed, including all three exact cutoff boundaries. An isolated settings API round trip returned the saved 200-diamond choice. Chrome verification is pending because the desktop browser service could not initialize after the app update.

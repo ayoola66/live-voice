@@ -1,4 +1,4 @@
-import { KINDS } from './settings.mjs';
+import { individualGiftCutoff, KINDS } from './settings.mjs';
 import { BUILTIN, RANK } from './playback.mjs';
 import { $, el, input, select } from './dom.mjs';
 import { clog, post } from './requests.mjs';
@@ -42,6 +42,12 @@ export function bindAudioControls({ settings, playback, persist, getPlatform, pr
         $(id).oninput = () => { C[key] = Number(input(id).value); $(out).textContent = String(C[key]); persist(); };
     }
     // ---------- sound effects UI ----------
+    const cutoff = select('individualGiftDiamonds');
+    cutoff.value = String(settings.tiktok.individualGiftDiamonds);
+    cutoff.onchange = () => {
+        settings.tiktok.individualGiftDiamonds = individualGiftCutoff(Number(cutoff.value));
+        persist();
+    };
     const COMMON_GIFTS = ['Rose', 'TikTok', 'Finger Heart', 'Heart Me', 'GG', 'Ice Cream Cone', 'Doughnut', 'Hand Hearts', 'Perfume',
         'Corgi', 'Money Gun', 'Swan', 'Train', 'Lion', 'Universe', 'Galaxy', 'Rosa', 'Drama Queen', 'Sports Car', 'Interstellar'];
     let library = []; // your files in the sounds folder
@@ -113,7 +119,7 @@ export function bindAudioControls({ settings, playback, persist, getPlatform, pr
         renderTiers();
     }
     const TIER_HELP = {
-        tiktok: 'Counts the total diamonds of one gift or one tap streak: 115 Roses (1 diamond each) is 115, and 5 Galaxies (1,000 each) is 5,000. The highest tier reached wins, but only for gifts that have no row of their own under "Sound for a specific gift". A gift with its own row, like Money Gun, always uses that row, however much it is worth. Use {total} in the message for the diamond count.',
+        tiktok: 'Counts the total diamonds of one gift or tap streak. For an individual thank-you, StreamSay uses the gift’s own row or the highest tier it reaches. Without a custom message, StreamSay says the diamond count for gifts worth 2,000 or more. Use {total} to include the diamond count in your message.',
         youtube: 'Counts a Super Chat or Super Sticker amount as a plain number in your channel\'s currency (a £5.00 Super Chat is 5). Each Super Chat is its own event, so two £5 Super Chats are not added together. Use {total} in the message for the amount.',
     };
     function tierRow(t, i) {

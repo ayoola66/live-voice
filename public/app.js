@@ -54,6 +54,7 @@ const { enqueue, pump, stopSpeaking } = playback;
 function clearPlayback() {
     clearJoins();
     playback.clear();
+    clearGifts();
 }
 const activity = new HistoryView($('log'), renderActivity);
 let activityFrame = null;
@@ -98,9 +99,9 @@ const { mentionsMe, loadAccounts, saveAccounts } = bindAccounts(accountStatus);
 const { renderSounds, rememberGift, setCatalog } = bindAudioControls({
     settings, playback, persist, getPlatform: () => platform, previewOwner: () => previewOwner,
 });
-const { handleEvent, clearJoins, resetCooldowns, trimCooldowns } = createAnnouncements({
+const { handleEvent, clearJoins, clearGifts, resetCooldowns, trimCooldowns } = createAnnouncements({
     settings, playbackWindow, enqueue, isMuted: () => muted, mentionsMe, rememberGift,
-    logEvent, countHidden, noteSkip, clog,
+    logEvent, countHidden, noteSkip, clog, setGiftGathering: playback.setGiftGathering,
 });
 function setPlatform(p, save = false) {
     platform = p;
@@ -209,6 +210,8 @@ function applyKindOn(p, kind, on) {
     if (p === 'tiktok' && kind === 'join')
         clearJoins();
     playback.cancelKind(p, kind);
+    if (p === 'tiktok' && kind === 'gift')
+        clearGifts();
     activity.removeWhere(({ e }) => e.platform === p && e.kind === kind);
 }
 const activityChannel = new BroadcastChannel('streamsay-activity');

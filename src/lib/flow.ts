@@ -173,7 +173,7 @@ class EventFlow {
   _holdGift(sender: string, rawName: string | undefined, item: Gift) {
     const o = this.opts();
     if (o.giftGatherMs <= 0 || o.rushRecipients === 0) {
-      this.emitEvent('gift', rawName, this._giftExtra(item));
+      this.emitEvent('gift', rawName, { ...this._giftExtra(item), userId: sender });
       return this._release(sender);
     }
     let b = this.gifts.get(sender);
@@ -198,7 +198,7 @@ class EventFlow {
       const receivedAt = b.items.reduce((first, i) => Math.min(first, i.receivedAt), b.firstAt);
       this.emitEvent('rush', b.rawName, { receivedAt, recipients: people, count, total, giftName: names.length === 1 ? names[0] : 'gifts' });
     } else {
-      for (const i of b.items) this.emitEvent('gift', b.rawName, this._giftExtra(i));
+      for (const i of b.items) this.emitEvent('gift', b.rawName, { ...this._giftExtra(i), userId: sender });
     }
     this._release(sender);
   }

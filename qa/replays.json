@@ -30,13 +30,13 @@
     "name": "Recorded TikTok overlapping shares and six-gift announcement",
     "platform": "tiktok",
     "steps": [[0,"share",1,9],[0,"gift",2,6],[800,"share",3],[5100,"share",4,4],[0,"share",1]],
-    "expected": ["share","gift","share","share","share"]
+    "expected": ["share","share","gift","share","share"]
   },
   {
     "name": "Recorded TikTok gift rush followed by repeat chat participants and a disconnect",
     "platform": "tiktok",
     "steps": [[0,"gift",1],[800,"gift",1],[2400,"rush",1,16],[198800,"chat",2],[7000,"chat",3],[13500,"chat",4],[34200,"chat",5],[8100,"chat",3],[10900,"chat",2],[9100,"chat",6],[9500,"chat",7],[31800,"share",1],[29100,"gift",8],[107300,"chat",3],[43000,"disconnect"]],
-    "expected": ["gift","gift","rush","chat","chat","chat","chat","chat","chat","chat","chat","share","gift","chat"]
+    "expected": ["gift","rush","chat","chat","chat","chat","chat","chat","chat","chat","share","gift","chat"]
   },
   {
     "name": "Synthetic mute interrupts a welcome before disconnect and new session",

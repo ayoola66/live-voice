@@ -364,8 +364,18 @@
         <div id="kindSounds"></div>
 
         <div data-for="tiktok">
+          <h3>Gift thank-yous</h3>
+          <div class="row">
+            <label for="individualGiftDiamonds">Individual gift cutoff</label>
+            <select id="individualGiftDiamonds" aria-describedby="individualGiftHint">
+              <option value="100">100 diamonds</option>
+              <option value="200">200 diamonds</option>
+              <option value="500" selected>500 diamonds (default)</option>
+            </select>
+          </div>
+          <div class="hint" id="individualGiftHint">Gifts at or above this amount get their own thank-you. When smaller gifts come in together, StreamSay thanks up to four viewers at once, starting with the biggest gifts.</div>
           <h3>Sound for a specific gift</h3>
-          <div class="hint" style="margin:0 0 10px">A gift with its own row here always uses that row's sound and message, even when it is worth enough to reach a big-gift tier below. Any other gift uses a tier if its value reaches one, otherwise the Gifts sound above. Leave the message empty to use the Gifts message. A tapped gift like Rose is spoken when the fan stops tapping, a few seconds after the last tap.</div>
+          <div class="hint" style="margin:0 0 10px">For individual thank-yous, a gift's own sound and message take priority over the tiers below. A tapped gift like Rose is thanked after the streak ends.</div>
           <div id="giftRules"></div>
           <div class="row"><button id="addGift">Add a gift</button><span class="hint" id="giftNote" style="margin:0"></span></div>
           <datalist id="giftNames"></datalist>

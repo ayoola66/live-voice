@@ -136,7 +136,7 @@ test('gift: a single gift is spoken once after the gather wait, with its value',
   t.tick(2999);
   assert.equal(t.out.length, 0);
   t.tick(1);
-  assert.deepEqual(t.out, [{ receivedAt: 0, kind: 'gift', user: 'Ada', giftName: 'Galaxy', count: 2, diamonds: 1000, total: 2000, to: '' }]);
+  assert.deepEqual(t.out, [{ receivedAt: 0, kind: 'gift', user: 'Ada', userId: 'id-Ada', giftName: 'Galaxy', count: 2, diamonds: 1000, total: 2000, to: '' }]);
 });
 
 test('gift: giftGatherSec 0 speaks at once', () => {

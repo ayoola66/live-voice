@@ -1,7 +1,7 @@
 import type { Platform, EventKind, LiveEvent } from '../contracts.js';
 import { KINDS, type buildSettings } from './settings.mjs';
 import { isEnabled } from './enabled.mjs';
-import { RANK, type createPlayback } from './playback.mjs';
+import { GIFT_RANK, RANK, type createPlayback } from './playback.mjs';
 import { HISTORY_MS } from './dom.mjs';
 import { type PlaybackWindow, expiresAt } from './timing.mjs';
 import { foldFancy, clean, speakableName } from './names.mjs';
@@ -11,6 +11,7 @@ interface Dependencies {
   settings: ReturnType<typeof buildSettings>;
   playbackWindow: PlaybackWindow;
   enqueue: ReturnType<typeof createPlayback>['enqueue'];
+  setGiftGathering?: ReturnType<typeof createPlayback>['setGiftGathering'];
   isMuted(): boolean;
   mentionsMe(platform: Platform, text?: string): boolean;
   rememberGift(name?: string): void;
@@ -19,6 +20,11 @@ interface Dependencies {
   noteSkip(reason: string, example?: string): void;
   clog(level: string, source: string, message: string): void;
 }
+
+const GIFT_WINDOW_MS = 2500;
+const MAJOR_GIFT = 2000;
+const MAX_GIFT_NAMES = 4;
+type GiftThanks = { user: string; total: number; text: string; sound: string; deadline: number };
 
 export function createAnnouncements(deps: Dependencies) {
   const { settings, playbackWindow, enqueue, isMuted, mentionsMe, rememberGift, logEvent, countHidden, noteSkip, clog } = deps;
@@ -41,6 +47,52 @@ export function createAnnouncements(deps: Dependencies) {
 
   // ---------- turning events into speech ----------
   let joinBatch: { user: string; deadline: number }[] = [], joinTimer: number | null = null;
+  const giftBatch = new Map<string, GiftThanks>();
+  let giftTimer: number | null = null;
+  let giftCount = 0;
+  function clearGifts() {
+    if (giftTimer !== null) clearTimeout(giftTimer);
+    giftTimer = null;
+    giftBatch.clear();
+    giftCount = 0;
+    deps.setGiftGathering?.(false);
+  }
+
+  function gatherGift(identity: string, gift: GiftThanks) {
+    giftCount++;
+    const previous = giftBatch.get(identity);
+    if (!previous || gift.total > previous.total) giftBatch.set(identity, gift);
+    if (giftBatch.size > MAX_GIFT_NAMES) {
+      // On a tie, keep the sender who arrived first.
+      let lowest = identity;
+      for (const [key, entry] of giftBatch) {
+        if (entry.total <= giftBatch.get(lowest)!.total) lowest = key;
+      }
+      giftBatch.delete(lowest);
+    }
+    if (giftTimer === null) {
+      deps.setGiftGathering?.(true);
+      giftTimer = setTimeout(flushGifts, GIFT_WINDOW_MS);
+    }
+  }
+
+  function flushGifts() {
+    const now = Date.now();
+    const pending = [...giftBatch.values()].filter(gift => gift.deadline > now);
+    if (pending.length && !isMuted() && isEnabled(settings.tiktok, 'gift')) {
+      const first = pending[0];
+      const names = pending.filter(gift => gift.text).sort((a, b) => b.total - a.total).map(gift => gift.user);
+      const grouped = giftCount > 1;
+      const text = grouped && names.length ? `${names.join(', ')}, thank you so much for the gifts!` : first.text;
+      const sound = grouped && names.length ? settings.tiktok.rules.gift.sound : first.sound;
+      enqueue(text, RANK.gift, sound, {
+        platform: 'tiktok', kind: 'gift', replaceableGift: true,
+        deadline: Math.min(now + 15_000, ...pending.map(gift => gift.deadline)),
+      });
+      if (grouped) clog('info', 'rules', `Combined ${giftCount} gifts into one thank-you with ${names.length} names.`);
+    }
+    clearGifts();
+  }
   const lastSpoke = new Map<string, number>(); // per-user cooldowns for likes and joins
   function cooled(key: string, ms: number) {
     const now = Date.now();
@@ -74,10 +126,14 @@ export function createAnnouncements(deps: Dependencies) {
     // A gift with its own row (Money Gun, Corgi ...) always uses that row, whatever it is worth. A gift without one
     // reaches the highest big-gift tier its value allows; otherwise the general Gifts rule. (See gifts.mjs.)
     const total = Number(e.total) || 0;
-    const { row: gr, tier, reached, pick } = pickGiftRule(S, { kind: e.kind, giftName: e.giftName, total });
+    const liveGift = e.platform === 'tiktok' && !e.simulated;
+    const { row: gr, tier, reached, pick } = pickGiftRule(S, { kind: liveGift && e.kind === 'rush' ? '' : e.kind, giftName: e.giftName, total });
     const sound = pick ? pick.sound : rule?.sound;
     const speak = pick ? pick.speak : rule?.on;
-    const tpl = (pick?.tpl || '').trim() || rule?.tpl || '';
+    const custom = (pick?.tpl || '').trim();
+    const major = liveGift && e.kind === 'gift' && total >= MAJOR_GIFT;
+    const individual = liveGift && e.kind === 'gift' && total >= settings.tiktok.individualGiftDiamonds;
+    const tpl = custom || (major ? 'Wow {user}, thank you for that massive gift worth {total} diamonds!' : rule?.tpl || '');
 
     let why = '';
     const identity = JSON.stringify([e.platform, !!e.simulated, e.userId || e.user]);
@@ -93,17 +149,27 @@ export function createAnnouncements(deps: Dependencies) {
     if (why) return noteSkip(why, e.user || '(no name)');
 
     if (e.kind === 'rush' && tier) clog('info', 'rules', `Gift rush is worth ${total} diamonds in all, which reached your "at least ${tier.min}" tier, so that tier's message and sound are used`);
-    if (e.kind === 'gift') clog('info', 'rules', gr ? `Gift "${e.giftName}" (worth ${total}) matched your "${gr.name}" row${reached ? `, so that row is used instead of the "at least ${reached.min}" tier` : ''}` : tier ? `Gift "${e.giftName}" is worth ${total}, which reached your "at least ${tier.min}" tier` : `Gift "${e.giftName}" (worth ${total}) has no tier or row of its own, so the general Gifts rule is used`);
     if (e.kind === 'join') {
       joinBatch.push({ user, deadline });
       joinTimer ??= setTimeout(flushJoins, 4000);
       return;
     }
-    const text = speak ? fill(tpl, { user, gift: clean(e.giftName, 40), count: e.count && e.count > 1 ? e.count : '', total: total || '', text: clean(e.text, 120), recipients: e.recipients || '', shares: e.shares && e.shares > 1 ? e.shares : '' }).replace(/\s+/g, ' ').trim() : '';
+    const message = individual && custom && !tpl.includes('{user}') ? `{user}. ${tpl}` : tpl;
+    const text = speak ? fill(message, { user, gift: clean(e.giftName, 40), count: e.count && e.count > 1 ? e.count : '', total: major ? total.toLocaleString('en-GB') : total || '', text: clean(e.text, 120), recipients: e.recipients || '', shares: e.shares && e.shares > 1 ? e.shares : '' }).replace(/\s+/g, ' ').trim() : '';
+    if (liveGift && e.kind === 'gift' && !individual && text) {
+      gatherGift(identity, { user, total, text, sound, deadline });
+      return;
+    }
+    if (e.kind === 'gift') clog('info', 'rules', gr ? `Gift "${e.giftName}" (worth ${total}) matched your "${gr.name}" row${reached ? `, so that row is used instead of the "at least ${reached.min}" tier` : ''}` : tier ? `Gift "${e.giftName}" is worth ${total}, which reached your "at least ${tier.min}" tier` : `Gift "${e.giftName}" (worth ${total}) has no tier or row of its own, so the general Gifts rule is used`);
     // A comment that @mentions you jumps ahead of other comments
-    const rank = e.kind === 'chat' && mentionsMe(e.platform, e.text) ? RANK.mention : (RANK[e.kind] ?? RANK.chat);
+    const rank = major ? GIFT_RANK.major : individual ? GIFT_RANK.individual
+      : liveGift && e.kind === 'rush' ? GIFT_RANK.rush
+      : e.kind === 'chat' && mentionsMe(e.platform, e.text) ? RANK.mention : (RANK[e.kind] ?? RANK.chat);
     if (rank === RANK.mention) clog('info', 'rules', `Comment from ${user} mentions you, so it is read before other comments`);
-    enqueue(text, rank, sound, { platform: e.platform, kind: e.kind, deadline });
+    enqueue(text, rank, sound, {
+      platform: e.platform, kind: e.kind, deadline,
+      replaceableGift: liveGift && e.kind === 'gift' && !individual,
+    });
   }
   // Say once in the Log when a fancy-font name is being read as plain letters, so it is clear what happened.
   const fancySeen = new Set();
@@ -136,5 +202,5 @@ export function createAnnouncements(deps: Dependencies) {
     }
   }
 
-  return { handleEvent, clearJoins, trimCooldowns, resetCooldowns: () => lastSpoke.clear() };
+  return { handleEvent, clearJoins, clearGifts, trimCooldowns, resetCooldowns: () => lastSpoke.clear() };
 }

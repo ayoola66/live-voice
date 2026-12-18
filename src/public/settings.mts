@@ -36,6 +36,9 @@ export const KINDS: Record<Platform, Partial<Record<EventKind, KindMeta>>> = {
 
 // ---------- settings: saved on the server (settings.json), not only in this browser ----------
 const BURST_DEFAULTS = { shareWaitSec: 5, powerShareAt: 10, giftGatherSec: 3, rushRecipients: 3 };
+export function individualGiftCutoff(value: unknown) {
+  return value === 100 || value === 200 ? value : 500;
+}
 interface CommonSettings {
   sfxVol: number;
   blockedWords: string[];
@@ -57,6 +60,7 @@ type SavedSettings = {
     reminder?: { enabled: boolean; minutes: number; message: string };
     bursts?: Partial<typeof BURST_DEFAULTS>;
     giftRules?: GiftRule[];
+    individualGiftDiamonds?: number;
     seenGifts?: string[];
   };
   youtube?: Partial<PlatformSettings>;
@@ -98,6 +102,7 @@ export function buildSettings(st: SavedSettings) {
     tiktok: {
       ...platformSettings('tiktok'),
       bursts,
+      individualGiftDiamonds: individualGiftCutoff(tiktok.individualGiftDiamonds),
       reminder: tiktok.reminder ?? {
         enabled: false, minutes: 5,
         message: 'If you’re enjoying the live, please tap the screen and share it with a friend!',

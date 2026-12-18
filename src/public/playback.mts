@@ -23,6 +23,7 @@ interface Activity {
   platform: Platform;
   kind: EventKind;
   deadline: number;
+  replaceableGift?: boolean;
 }
 interface Item extends Partial<Activity> {
   text: string;
@@ -37,6 +38,7 @@ const MAX_QUEUE = 120;
 // Reading order when several things wait to be spoken: lower number is read first.
 // Nothing is interrupted, the order only decides who goes next. Same rank = first come, first read.
 export const RANK: Record<EventKind | "system" | "mention", number> = { system: 0, gift: 0, rush: 0, mention: 1, chat: 2, follow: 3, subscribe: 3, share: 4, powershare: 4, like: 5, join: 6 };
+export const GIFT_RANK = { major: -3, individual: -2, rush: -1 };
 
 // Built-in sounds are made on the spot, so they need no files. Notes: [frequency Hz, start s, length s, wave, loudness]
 export const BUILTIN: Record<string, Sound> = {
@@ -51,6 +53,7 @@ export function createPlayback({ C, clog, isMuted, noteSkip, overflow }: Depende
   let queue: Item[] = [];
   let activePlayback: { item: Item; controller: AbortController } | null = null;
   let retryKokoroAt = 0;
+  let gatheringGifts = false;
   const kokoroReady = () => Date.now() >= retryKokoroAt;
   const retryKokoro = () => { retryKokoroAt = 0; };
   const soundLabel = (id: string) => BUILTIN[id]?.label ?? id;
@@ -78,6 +81,13 @@ export function createPlayback({ C, clog, isMuted, noteSkip, overflow }: Depende
     if (!text && !sound) return;
     if (isMuted()) return noteSkip('Mute is on');
     expireQueue();
+    if (event?.replaceableGift) {
+      const stale = queue.findIndex(item => item.replaceableGift);
+      if (stale !== -1) {
+        queue.splice(stale, 1);
+        noteSkip('a newer gift thank-you replaced one waiting for playback');
+      }
+    }
     if (queue.length >= MAX_QUEUE) {
       overflow();
       const lowestPriority = queue.at(-1)!.rank;
@@ -88,6 +98,7 @@ export function createPlayback({ C, clog, isMuted, noteSkip, overflow }: Depende
     const i = queue.findIndex((q) => q.rank > rank);
     queue.splice(i < 0 ? queue.length : i, 0, {
       text, rank, sound, platform: event?.platform, kind: event?.kind,
+      replaceableGift: event?.replaceableGift,
       deadline: event?.deadline ?? expiresAt({}),
     });
     pump();
@@ -95,7 +106,7 @@ export function createPlayback({ C, clog, isMuted, noteSkip, overflow }: Depende
   function pump() {
     expireQueue();
     $('queueInfo').textContent = `Queue: ${queue.length}`;
-    if (activePlayback) return;
+    if (activePlayback || (gatheringGifts && queue[0]?.rank > RANK.gift)) return;
     const item = queue.shift();
     if (!item) return;
     const { text, sound } = item;
@@ -252,5 +263,9 @@ export function createPlayback({ C, clog, isMuted, noteSkip, overflow }: Depende
     pump();
   }
   const isIdle = () => !activePlayback && queue.length === 0;
-  return { enqueue, pump, stopSpeaking, clear, cancelKind, kokoroReady, retryKokoro, isIdle };
+  function setGiftGathering(gathering: boolean) {
+    gatheringGifts = gathering;
+    if (!gathering) pump();
+  }
+  return { enqueue, pump, stopSpeaking, clear, cancelKind, kokoroReady, retryKokoro, isIdle, setGiftGathering };
 }
